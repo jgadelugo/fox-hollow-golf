@@ -14,6 +14,14 @@ Plot a round at **Fox Hollow Golf Club** (Branchburg, NJ) shot by shot on a sate
 python scripts/serve.py      # http://localhost:8765
 ```
 
+**Play screen (on the course).** A round dated today opens on a big, simple screen that shows only what you need for the shot in front of you. **Details** opens the full map below, and **▶ Play** brings the play screen back.
+- A strip at the top shows four modes: **Tee**, **To the pin**, **Short game** and **Green**. The app picks one from your GPS position (or your last plotted shot) and says why. Tap another mode if it guessed wrong.
+- **Tee** shows the yardage and the bunkers and water in reach, with how far it is to reach and to carry each one. On a par 3 it shows front / pin / back of the green.
+- **To the pin** shows front / pin / back from where you are. **Short game** shows the distance to the pin and to the front edge.
+- **I'm at my ball** plots the shot you just hit at your GPS position. You can pick the club afterwards, or skip it. **Penalty +1** adds a penalty stroke to that shot.
+- **Green** gives the putt read in one line ("1½ cups left · hit it like 20 ft"). Tap your number of putts to finish the hole and move to the next one. Each of these actions has an **Undo**.
+- **Just score** is for players who don't want to plot shots. Each hole becomes a strokes picker that starts at par, and the scores still post to a linked group round.
+
 1. **New round**. To name it or change its date, open **⋯**.
 2. On each hole the map is turned so the hole plays bottom → top.
    - Tap the tee box you played from (or drag the **T**).
@@ -62,6 +70,8 @@ Green slopes come from the [USGS 3DEP](https://www.usgs.gov/3d-elevation-program
 ```
 python scripts/build_greens.py   # writes green-data.js (needs numpy, shapely, Pillow)
 ```
+
+The play screen's distance and mode logic lives in `play-logic.js` (no page needed). Its tests run with `node --test tests/play-logic.test.js`.
 
 The home-screen icons in `icons/` are drawn by `python scripts/make_icons.py icons` (needs Pillow).
 

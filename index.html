@@ -8,6 +8,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>Fox Hollow Shot Map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css">
+<link rel="stylesheet" href="play.css">
 <style>
 :root {
   --bg: #f4f5f1;
@@ -455,6 +456,8 @@ function scoreName(score, par) {
 }
 function holeStats(n) {
   const h = HOLES[n], d = hd(n);
+  // Score-only holes (the play screen's "Just score"): a stroke count, no shots or putts.
+  if (d.strokes != null && !d.shots.length) return { score: d.strokes, finished: true, fir: null, gir: null, putts: null, pen: 0, diff: d.strokes - h.par };
   const strokes = d.shots.length, pen = d.shots.reduce((a, s) => a + (s.pen || 0), 0);
   if (!strokes && d.putts === null) return null;
   const score = strokes + pen + (d.putts || 0);
@@ -480,7 +483,7 @@ function roundStats() {
     if (!st) continue;
     started++; pen += st.pen;
     // A hole has no score until it is finished: two shots into a par 4 is not "-2".
-    if (st.finished) { played++; score += st.score; par += HOLES[n].par; putts += st.putts; }
+    if (st.finished) { played++; score += st.score; par += HOLES[n].par; putts += st.putts || 0; }
     if (st.fir !== null) { firN++; if (st.fir) firHit++; }
     if (st.gir !== null) { girN++; if (st.gir) girHit++; }
     shotRows(n).forEach(r => {
@@ -1013,21 +1016,22 @@ function caddyRead(n, p) {
   const dth = Math.atan2(Math.sin(th - th0), Math.cos(th - th0));
   const offIn = D * Math.sin(dth) / 0.0254;                            // > 0: aim left of the hole
   const side = offIn > 0 ? "left" : "right", a = Math.abs(offIn);
-  let aim;
-  if (hot && a > 6) aim = `Start it well ${side} of the hole`;         // no cup count: it would be false precision
-  else if (a < 1) aim = "Aim at the middle of the hole";
-  else if (a <= 2.1) aim = `Aim inside the ${side} edge`;
-  else if (a <= 3.5) aim = `Aim at the ${side} edge`;
+  let aim, aimShort, cups = null;                                     // aimShort: the play screen's one-glance version
+  if (hot && a > 6) { aim = `Start it well ${side} of the hole`; aimShort = `Well ${side}`; }   // no cup count: it would be false precision
+  else if (a < 1) { aim = "Aim at the middle of the hole"; aimShort = "Center cup"; }
+  else if (a <= 2.1) { aim = `Aim inside the ${side} edge`; aimShort = `Inside ${side} edge`; }
+  else if (a <= 3.5) { aim = `Aim at the ${side} edge`; aimShort = `${side[0].toUpperCase() + side.slice(1)} edge`; }
   else if (a <= 36) {
-    const cups = Math.max(0.5, Math.round((a - CUP_IN / 2) / CUP_IN * 2) / 2);
-    aim = `Aim ${String(cups).replace(".5", "½")} cup${cups > 1 ? "s" : ""} outside the ${side} edge (${Math.round(a)} in ${side} of the hole)`;
-  } else aim = `Aim about ${(a / 12).toFixed(1).replace(".0", "")} ft ${side} of the hole`;
+    cups = Math.max(0.5, Math.round((a - CUP_IN / 2) / CUP_IN * 2) / 2);
+    const c = `${String(cups).replace(".5", "½")} cup${cups > 1 ? "s" : ""}`;
+    aim = `Aim ${c} outside the ${side} edge (${Math.round(a)} in ${side} of the hole)`; aimShort = `${c} ${side}`;
+  } else { const f = (a / 12).toFixed(1).replace(".0", ""); aim = `Aim about ${f} ft ${side} of the hole`; aimShort = `${f} ft ${side}`; }
   const pastFt = Math.round(sol.past / 0.3048);
   const note = hot ? `Too steep here, on this data, for a putt to stop by the hole: a miss runs ${sol.ran || pastFt > 25 ? "a long way" : "about " + pastFt + " ft"} past. The line is the slowest one that gets there, so take it as a rough picture.`
     : Math.abs(dth) > 20 * D2R ? "That is a very big break. Either the slope really is severe or the survey is off here, so trust your eyes." : "";
   const playsFt = Math.round((v * v / (2 * decel) - PAST) / 0.3048), ft = Math.round(D / 0.3048);
   return (caddyCache[key] = {
-    aim, hot, note, breaks: a < 1 ? "straight" : offIn > 0 ? "left to right" : "right to left",
+    aim, aimShort, offIn, side, cups, hot, note, breaks: a < 1 ? "straight" : offIn > 0 ? "left to right" : "right to left",
     playsFt, ft, path: run.path.map(([x, y]) => offset(p, x, y)), aimPt: offset(p, D * Math.cos(th), D * Math.sin(th))
   });
 }
@@ -1086,9 +1090,25 @@ function mapTap(p) {
 /** A finished hole takes no more shots: a stray tap on the map would quietly add a stroke
     to a score that counts in the round and may already be on the group leaderboard. */
 function holeDone() {
-  if (hd(holeNo).putts === null) return false;
-  toast(`Hole ${holeNo} is finished. Tap Clear putts to add a shot.`);
+  const d = hd(holeNo);
+  if (d.putts === null && d.strokes == null) return false;
+  toast(d.putts === null ? `Hole ${holeNo} has a score only. Tap Clear hole to plot shots.` : `Hole ${holeNo} is finished. Tap Clear putts to add a shot.`);
   return true;
+}
+/** Putts finish the hole. They wait for a first shot: putts alone would score a par 4 as a "hole in one".
+    v is a count, or "more" (5, then one more each tap). Returns whether they were set. */
+function setPutts(v) {
+  const d = hd(holeNo, true);
+  if (!d.shots.length) return false;
+  d.putts = v === "more" ? Math.min(9, Math.max(5, (d.putts || 0) + 1)) : +v;
+  save(); render();
+  return true;
+}
+/** Score-only entry for hole n (strokes in total, null clears it), for players who don't plot shots. */
+function setStrokes(n, v) {
+  const d = hd(n, true);
+  if (v == null) delete d.strokes; else d.strokes = Math.max(1, Math.min(15, Math.round(v)));
+  save(); render();
 }
 function addShot(p) {
   if (holeDone()) return;
@@ -1256,7 +1276,8 @@ function renderHolePanel() {
   const lastLie = rows.length ? rows[rows.length - 1].lie : null;
   const onGreen = lastLie && lastLie.k === "green" && lastLie.own;
   let hint;
-  if (!rows.length) hint = "Tap the tee box you played from (or drag the <b>T</b>), then tap the map where each shot finished. Drag the flag to today's pin.";
+  if (d.strokes != null && !rows.length) hint = `Scored ${d.strokes} without plotting shots. To plot them instead, tap <b>Clear hole</b>.`;
+  else if (!rows.length) hint = "Tap the tee box you played from (or drag the <b>T</b>), then tap the map where each shot finished. Drag the flag to today's pin.";
   else if (onGreen && d.putts === null) hint = greenMode ? "On the green — tap how many putts you took."
     : "On the green — tap <b>⛳ Green</b> on the map to read the putt, then tap how many putts you took.";
   else if (d.putts !== null) hint = "Hole done. Drag any ball to fix its spot. To add a shot, tap <b>Clear putts</b> first.";
@@ -1301,7 +1322,7 @@ function renderHolePanel() {
     <ol class="shots">${shotsHTML}</ol>
     <div class="btnrow">
       ${rows.length ? '<button data-act="undo">Undo last shot</button>' : ""}
-      ${rows.length || d.start || d.pin || d.putts !== null ? '<button data-act="clear">Clear hole</button>' : ""}
+      ${rows.length || d.start || d.pin || d.putts !== null || d.strokes != null ? '<button data-act="clear">Clear hole</button>' : ""}
     </div>
     <div class="section-h">Hole ${n}</div>
     <div class="result">
@@ -1382,10 +1403,7 @@ panel.addEventListener("click", e => {
     return;
   }
   if (t.dataset.pen != null) { const s = d.shots[+t.dataset.pen]; s.pen = ((s.pen || 0) + 1) % 3; }
-  else if (t.dataset.putt != null) {
-    if (!d.shots.length) return;
-    d.putts =t.dataset.putt === "more" ? Math.min(9, Math.max(5, (d.putts || 0) + 1)) : +t.dataset.putt;
-  }
+  else if (t.dataset.putt != null) { setPutts(t.dataset.putt); return; }
   else switch (t.dataset.act) {
     case "prev": goHole(holeNo - 1); return;
     case "next": goHole(holeNo + 1); return;
@@ -1411,6 +1429,7 @@ function renderPanel() {
   const gb = document.getElementById("greenBtn");
   // On a phone the label is just "Back" (.long is hidden there), so the row stays on one line and the green keeps its room.
   gb.classList.toggle("on", greenMode); gb.innerHTML = greenMode ? '⛳ Back<span class="long"> to hole</span>' : "⛳ Green";
+  if (window.Play) window.Play.onRender();   // the play screen (play.js) follows every change
 }
 function render(moveCamera, animate = true) {
   renderPanel();
@@ -1427,5 +1446,7 @@ window.addEventListener("resize",() => { clearTimeout(window.__rz); window.__rz 
 // Offline support (sw.js): once opened with signal, the page and the tiles you have seen load without it.
 if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
+<script src="play-logic.js"></script>
+<script src="play.js"></script>
 </body>
 </html>
