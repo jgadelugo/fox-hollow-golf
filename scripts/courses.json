@@ -1,0 +1,15 @@
+{
+  "fox-hollow": {
+    "name": "Fox Hollow Golf Club",
+    "location": "Branchburg, NJ",
+    "osm": "way/40419138",
+    "bbox": [40.6100, -74.7145, 40.6245, -74.6965],
+    "lat0": 40.617,
+    "legacy": true
+  },
+  "spooky-brook": {
+    "name": "Spooky Brook Golf Course",
+    "location": "Somerset, NJ",
+    "osm": "way/202645759"
+  }
+}

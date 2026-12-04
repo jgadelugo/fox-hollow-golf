@@ -53,7 +53,7 @@ Hole lines, par, tees, greens, fairways, bunkers and water come from OpenStreetM
 To refresh the course data:
 
 ```
-sh scripts/fetch_osm.sh          # downloads data/osm_raw.json
+python scripts/fetch_osm.py      # downloads data/osm_raw.json (sh scripts/fetch_osm.sh does the same for Fox Hollow)
 python scripts/build_course.py   # writes course-data.js and data/fox-hollow.geojson (needs shapely)
 ```
 
@@ -62,6 +62,18 @@ Green slopes come from the [USGS 3DEP](https://www.usgs.gov/3d-elevation-program
 ```
 python scripts/build_greens.py   # writes green-data.js (needs numpy, shapely, Pillow)
 ```
+
+### Other courses (trial)
+
+The same scripts build any course listed in `scripts/courses.json` (its OpenStreetMap boundary id, name and town). Each goes in its own folder, `courses/<id>/`, and `courses/index.js` lists the built courses:
+
+```
+python scripts/fetch_osm.py --course spooky-brook
+python scripts/build_course.py --course spooky-brook
+python scripts/build_greens.py --course spooky-brook
+```
+
+Open one with `?course=<id>` (e.g. `index.html?course=spooky-brook`) or from **⋯ → Course**. Each course keeps its own rounds. The group scorecard is Fox Hollow only for now. The build stops if a course has fewer than 9 numbered holes, holes mapped twice (a club with several courses) or gaps in the numbering. See `plans/any-course.md` for the plan.
 
 The home-screen icons in `icons/` are drawn by `python scripts/make_icons.py icons` (needs Pillow).
 
