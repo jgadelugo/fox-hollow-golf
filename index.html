@@ -84,6 +84,12 @@ select, input[type="text"], input[type="date"] {
 .menu .fld { display: grid; gap: 3px; padding: 2px 4px; font-size: 12px; color: var(--muted); }
 .menu .fld input { width: 100%; color: var(--ink); font-size: 16px; }   /* 16px stops iOS zooming in on focus */
 .menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
+.menu .courses { display: grid; gap: 2px; }
+.menu .courses:empty { display: none; }
+.menu .courses small { color: var(--muted); font-size: 12px; padding: 2px 4px; }
+.menu .courses a { display: grid; padding: 6px 8px; min-height: 44px; border-radius: 8px; color: inherit; text-decoration: none; }
+.menu .courses a span { color: var(--muted); font-size: 12px; }
+.menu .courses a.on { background: var(--chip); font-weight: 600; }
 
 /* Layout */
 .app { display: grid; grid-template-columns: minmax(0, 1fr) 390px; min-height: 0; }
@@ -232,6 +238,7 @@ select, input[type="text"], input[type="date"] {
         <label class="fld">Round name<input type="text" id="rName" placeholder="e.g. Saturday w/ Dad" autocomplete="off"></label>
         <label class="fld">Date<input type="date" id="rDate"></label>
         <hr>
+        <div class="courses" id="courseList"></div>
         <button data-menu="group">Group scorecard (live) ↗</button>
         <button data-menu="export">Export rounds (JSON)</button>
         <button data-menu="import">Import rounds…</button>
@@ -261,16 +268,36 @@ select, input[type="text"], input[type="date"] {
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js"></script>
-<script src="course-data.js"></script>
-<script src="green-data.js"></script>
+<script src="courses/index.js"></script>
+<script>
+/* Which course to show. Fox Hollow (no ?course=) loads the root course-data.js and green-data.js as it
+   always has; any other built course (?course=<id>, listed in courses/index.js) loads its own pair from
+   courses/<id>/. Written as plain <script> tags so they load before the code below, from disk too. */
+(function () {
+  const want = new URLSearchParams(location.search).get("course");
+  const c = want && (window.COURSE_LIST || []).find(x => x.id === want && x.id !== "fox-hollow");
+  window.COURSE_ID = c ? c.id : "fox-hollow";
+  window.COURSE_MISSING = want && !c && want !== "fox-hollow" ? want : null;
+  (c ? c.files : ["course-data.js", "green-data.js"]).forEach(f => document.write('<script src="' + encodeURI(f) + '"><\/script>'));
+})();
+</script>
 <script>
 "use strict";
 const COURSE = window.COURSE;
+const COURSE_ID = window.COURSE_ID;
+const IS_FOX_HOLLOW = COURSE_ID === "fox-hollow";
 const HOLES = {};
 COURSE.holes.forEach(h => { HOLES[h.number] = h; });
+const NH = COURSE.holes.length;            // holes are numbered 1..NH (scripts/build_course.py checks)
 const FEATURES = COURSE.features.features;
 const CLUBS = ["", "Driver", "3W", "5W", "7W", "Hybrid", "3i", "4i", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW", "Putter"];
-const STORE_KEY = "foxhollow.rounds.v1";
+// Each course keeps its own rounds. Fox Hollow keeps the key it has always used.
+const STORE_KEY = IS_FOX_HOLLOW ? "foxhollow.rounds.v1" : "golf." + COURSE_ID + ".rounds.v1";
+if (!IS_FOX_HOLLOW) {
+  document.title = COURSE.name + " Shot Map";
+  document.querySelector(".brand b").textContent = COURSE.name;
+  document.querySelector(".brand span").textContent = COURSE.location + " · round shot map";
+}
 const YD = 0.9144;
 const R2D = 180 / Math.PI, D2R = Math.PI / 180;
 
@@ -382,7 +409,7 @@ function pushGroup(r) {
   g.sent = g.sent || {};
   const prevRound = round; round = r;          // holeStats reads the current round
   const s = [];
-  for (let n = 1; n <= 18; n++) {
+  for (let n = 1; n <= NH; n++) {
     const st = holeStats(n);
     const v = st && st.finished ? st.score : null;
     if (v !== (g.sent[n] ?? null)) { s.push([g.me, n, v]); g.sent[n] = v; }
@@ -409,6 +436,8 @@ async function flushGroup(room) {
   finally { gFlushing = false; if (typeof renderPanel === "function") renderPanel(); }
 }
 function groupHTML() {
+  // group/ keeps Fox Hollow's pars, so other courses can't post to it yet.
+  if (!IS_FOX_HOLLOW) return `<div class="note">The live group scorecard is for Fox Hollow only for now.</div>`;
   const g = round.group;
   if (g) {
     const waiting = lsGet("fhg.out." + g.room, []).length;
@@ -475,7 +504,7 @@ function roundStats() {
   let score = 0, par = 0, played = 0, started = 0, putts = 0, pen = 0, firHit = 0, firN = 0, girHit = 0, girN = 0;
   const tee = [];
   const clubs = {};
-  for (let n = 1; n <= 18; n++) {
+  for (let n = 1; n <= NH; n++) {
     const st = holeStats(n);
     if (!st) continue;
     started++; pen += st.pen;
@@ -620,7 +649,7 @@ function segmentsFC(holes) {
 
 function drawShotsLayer() {
   if (!map.getSource("shots")) return;
-  const holes = view === "hole" ? [holeNo] : Array.from({ length: 18 }, (_, i) => i + 1);
+  const holes = view === "hole" ? [holeNo] : Array.from({ length: NH }, (_, i) => i + 1);
   const { fc, dots } = segmentsFC(holes);
   map.getSource("shots").setData(fc);
   map.getSource("dots").setData(view === "hole" ? emptyFC() : dots);
@@ -650,7 +679,7 @@ function placeLabels() {
 function drawMarkers() {
   clearMarkers();
   if (view === "overview") {
-    for (let n = 1; n <= 18; n++) {
+    for (let n = 1; n <= NH; n++) {
       const e = hitArea(el("mk-holeno" + (holeStats(n) ? " played" : ""), String(n)), " holeno");
       e.title = "Hole " + n;
       addMarker(e, HOLES[n].line[0], { tap: () => { holeNo = n; setView("hole"); } });
@@ -762,7 +791,7 @@ function styleMap() {
 /* ---------- green slopes (green-data.js, from USGS lidar) ---------- */
 const GREEN_GRID = n => (window.GREENS && window.GREENS.greens[n]) || null;
 const greenPoly = n => POLYS.find(x => x.k === "green" && x.holes.includes(n)) || null;
-const KX = 111320 * Math.cos(40.617 * D2R), KY = 111132;      // metres per degree here
+const KX = 111320 * Math.cos((COURSE.lat0 || 40.617) * D2R), KY = 111132;      // metres per degree here (40.617: Fox Hollow)
 /** Ground height (m above the grid's lowest point) at [lon, lat], bilinear between cell centres. */
 function elevAt(g, p) {
   const fx = Math.max(0, Math.min(g.nx - 1.001, (p[0] - g.w) / g.dx - 0.5));
@@ -1113,7 +1142,7 @@ function setView(v) {
   document.getElementById("panel").scrollTop = 0;
   render(true);
 }
-function goHole(n) { holeNo = ((n - 1 + 18) % 18) + 1; if (view !== "hole") view = "hole"; setView("hole"); }
+function goHole(n) { holeNo = ((n - 1 + NH) % NH) + 1; if (view !== "hole") view = "hole"; setView("hole"); }
 
 let toastTimer;
 /** Short message over the map. `action` ({label, fn}) adds a button, e.g. Undo, and keeps it up longer. */
@@ -1141,7 +1170,7 @@ document.getElementById("locBtn").onclick = () => {
   toast("Getting your location…");
   navigator.geolocation.getCurrentPosition(pos => {
     const p = [pos.coords.longitude, pos.coords.latitude];
-    if (meters(p, pinOf(holeNo)) > 3000) { toast("You don't seem to be at Fox Hollow — shot not added"); return; }
+    if (meters(p, pinOf(holeNo)) > 3000) { toast(`You don't seem to be at ${IS_FOX_HOLLOW ? "Fox Hollow" : COURSE.name} — shot not added`); return; }
     if (greenMode && readMode) setReadSpot(p); else addShot(p);
   }, err => toast("Couldn't get location: " + err.message), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 };
@@ -1162,6 +1191,17 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowRight") goHole(holeNo + 1);
   if (e.key === "ArrowLeft") goHole(holeNo - 1);
 });
+
+// Course list (⋯ menu): every built course, each with its own rounds.
+(function () {
+  const list = window.COURSE_LIST || [];
+  if (list.length < 2) return;
+  const h = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+  document.getElementById("courseList").innerHTML = "<small>Course</small>" + list.map(c =>
+    `<a href="./${c.id === "fox-hollow" ? "" : "?course=" + encodeURIComponent(c.id)}"${c.id === COURSE_ID ? ' class="on" aria-current="page"' : ""}>${h(c.name)}<span>${h(c.location)}</span></a>`).join("") + "<hr>";
+  if (!IS_FOX_HOLLOW) document.querySelector('[data-menu="group"]').hidden = true;
+})();
+if (window.COURSE_MISSING) setTimeout(() => toast(`No course "${window.COURSE_MISSING}" here — showing Fox Hollow`), 300);
 
 // Round controls
 const roundSel = document.getElementById("roundSel");
@@ -1191,7 +1231,7 @@ document.getElementById("menu").addEventListener("click", e => {
   if (act === "group") { location.href = "group/"; return; }
   if (act === "export") {
     const blob = new Blob([JSON.stringify({ course: COURSE.name, exported: new Date().toISOString(), rounds: store.rounds }, null, 1)], { type: "application/json" });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `fox-hollow-rounds-${today()}.json`;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${COURSE_ID}-rounds-${today()}.json`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   } else if (act === "import") {
     document.getElementById("importFile").click();
@@ -1247,7 +1287,7 @@ function scorecardHTML() {
       <tr><th>Par</th>${par}<td class="tot">${pt}</td></tr>
       <tr><th>Score</th>${sc}<td class="tot">${any ? st : ""}</td></tr></table>`;
   };
-  return half(1, "Out") + half(10, "In");
+  return half(1, NH > 9 ? "Out" : "Tot") + (NH > 9 ? half(10, "In") : "");
 }
 
 function renderHolePanel() {
@@ -1295,7 +1335,7 @@ function renderHolePanel() {
     <div class="section-h">Putts</div>
     <div class="putts${onGreen && d.putts === null ? " ask" : ""}" role="group" aria-label="Putts on hole ${n}">${puttBtns}</div>
     ${d.putts === null ? `<div class="note">${rows.length ? "Tap 0 if you holed out from off the green." : "Add your shots on the map first. Putts finish the hole."}</div>` : `
-    <button class="primary next" data-act="${n < 18 ? "next" : "summary"}">${n < 18 ? "Next: Hole " + (n + 1) : "Round summary"} ›</button>
+    <button class="primary next" data-act="${n < NH ? "next" : "summary"}">${n < NH ? "Next: Hole " + (n + 1) : "Round summary"} ›</button>
     <div class="btnrow"><button data-act="puttclear">Clear putts</button></div>`}
     <div class="section-h">Shots</div>
     <ol class="shots">${shotsHTML}</ol>
@@ -1407,7 +1447,7 @@ panel.addEventListener("change", e => {
 function renderPanel() {
   view === "hole" ? renderHolePanel() : renderOverviewPanel();
   fillRounds();
-  document.getElementById("mapHoleLbl").textContent = view === "hole" ? `Hole ${holeNo} · Par ${HOLES[holeNo].par}` : "All 18 holes";
+  document.getElementById("mapHoleLbl").textContent = view === "hole" ? `Hole ${holeNo} · Par ${HOLES[holeNo].par}` : `All ${NH} holes`;
   const gb = document.getElementById("greenBtn");
   // On a phone the label is just "Back" (.long is hidden there), so the row stays on one line and the green keeps its room.
   gb.classList.toggle("on", greenMode); gb.innerHTML = greenMode ? '⛳ Back<span class="long"> to hole</span>' : "⛳ Green";
