@@ -1,0 +1,95 @@
+/* Play layer: glance-and-go screen. Reuses the colour variables from index.html. */
+#play { display: none; position: fixed; inset: 0; z-index: 40; background: var(--bg); color: var(--ink); overflow: hidden; }
+body.playing #play { display: block; }
+/* Messages live in .mapwrap under the overlay: lift them above it while playing. */
+body.playing .toast { position: fixed; z-index: 60; top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; font-size: 15px;
+  background: rgba(20,24,18,.95); max-width: min(92vw, 460px); }
+body.playing .toast.act.show { padding: 2px 4px 2px 14px; }
+
+#play .pl-col { height: 100%; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px)); }
+#play button { min-height: 56px; border-radius: 12px; font-size: 17px; font-weight: 600; background: var(--chip); border: 1px solid var(--line); color: var(--ink); padding: 0 10px; }
+#play button:active { filter: brightness(.92); }
+
+/* Top bar */
+#play .pl-top { display: flex; align-items: center; gap: 6px; }
+#play .pl-top > button:not(.pl-sm) { min-width: 48px; min-height: 56px; font-size: 26px; padding: 0; }
+#play .pl-hole { display: flex; flex-direction: column; line-height: 1.15; padding: 0 4px; white-space: nowrap; }
+#play .pl-hole b { font-size: 20px; }
+#play .pl-hole span { color: var(--muted); font-size: 13px; }
+#play .pl-grow { flex: 1; }
+#play button.pl-sm { min-height: 44px; font-size: 13px; font-weight: 600; padding: 0 10px; border-radius: 10px; }
+#play button.pl-sm.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+@media (max-width: 340px) { #play button.pl-sm { padding: 0 7px; } #play .pl-top { gap: 4px; } }   /* smallest phones: keep Details on screen */
+
+/* Mode strip */
+#play .pl-modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#play .pl-chip { min-height: 48px; font-size: 13px; line-height: 1.15; padding: 0 3px; }
+#play .pl-chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#play .pl-reasonrow { display: flex; align-items: center; gap: 8px; }
+#play .pl-reason { flex: 1; color: var(--muted); font-size: 12px; line-height: 1.3; }
+
+/* Body */
+#play .pl-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 10px; text-align: center; }
+#play .pl-yds b { display: block; font-size: 112px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -2px; }
+#play .pl-yds span { color: var(--muted); font-size: 16px; }
+#play .pl-trio { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; align-items: end; }
+#play .pl-trio.pl-trio-pin { grid-template-columns: 1fr 1.7fr 1fr; }
+#play .pl-trio span { display: block; color: var(--muted); font-size: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+#play .pl-trio b { display: block; font-size: 52px; line-height: 1.05; font-weight: 800; font-variant-numeric: tabular-nums; }
+#play .pl-trio .mid b { font-size: 84px; }
+#play .pl-trio.pl-trio-pin .mid b { font-size: 96px; color: var(--accent); }
+#play .pl-trio .mid { background: var(--chip); border-radius: 14px; padding: 6px 0; }
+#play .pl-haz { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+#play .pl-haz li { background: var(--chip); border-radius: 10px; padding: 10px 12px; font-size: 17px; font-weight: 600; }
+#play .pl-warn { margin: 0; color: var(--bad); font-size: 17px; font-weight: 700; }
+#play .pl-sub { margin: 0; font-size: 18px; font-weight: 600; }
+/* The plan saved the night before (sim.js), under the yardage in Tee mode. */
+#play .pl-plan { margin: 0; font-size: 18px; font-weight: 700; color: var(--accent); overflow-wrap: anywhere; }
+#play .lie { font-size: 14px; padding: 2px 10px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line); }
+#play .pl-done b { display: block; font-size: 44px; line-height: 1.1; font-weight: 800; }
+#play .pl-done span { font-size: 26px; color: var(--accent); font-weight: 700; }
+
+/* Green */
+#play .pl-aim { display: grid; gap: 8px; background: var(--chip); border-left: 6px solid var(--shot); border-radius: 12px; padding: 16px 14px; text-align: left; }
+#play .pl-aim-t { font-size: 38px; line-height: 1.12; font-weight: 800; }
+#play .pl-aim-t.pl-aim-small { font-size: 20px; font-weight: 600; }
+#play .pl-aim-s { font-size: 20px; font-weight: 600; }
+#play .pl-speed { margin: 0; color: var(--muted); font-size: 15px; }
+
+/* Score picker */
+#play .pl-pick { display: grid; grid-template-columns: 84px 1fr 84px; gap: 10px; align-items: center; }
+#play .pl-pick button { min-height: 84px; font-size: 44px; font-weight: 700; }
+#play .pl-pick b { display: block; font-size: 84px; line-height: 1; font-weight: 800; }
+#play .pl-pick span { color: var(--muted); font-size: 18px; font-weight: 600; }
+
+/* Club strip */
+#play .pl-clubs { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px 6px 8px 12px; }
+#play .pl-clubs-h { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 600; }
+#play .pl-clubs-h button { min-height: 44px; min-width: 44px; padding: 0; background: transparent; border-color: transparent; font-size: 18px; }
+#play .pl-clubs-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+#play .pl-clubs-row button { flex: 0 0 auto; min-height: 56px; min-width: 64px; }
+
+/* Bottom actions */
+#play .pl-actions { display: grid; gap: 8px; }
+#play .pl-main { min-height: 72px; font-size: 22px; font-weight: 800; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); border-radius: 14px; }
+#play .pl-second { min-height: 56px; }
+#play .pl-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+#play .pl-putts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#play .pl-putts button { min-height: 80px; font-size: 32px; font-weight: 800; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+/* Small phones: keep every mode on one screen */
+@media (max-height: 700px) {
+  #play .pl-yds b { font-size: 84px; }
+  #play .pl-trio .mid b { font-size: 68px; }
+  #play .pl-aim-t { font-size: 30px; }
+  #play .pl-main { min-height: 64px; }
+  #play .pl-putts button { min-height: 68px; }
+}
+@media (min-width: 821px) {
+  #play { background: color-mix(in srgb, var(--bg) 92%, #000); }
+  #play .pl-col { background: var(--bg); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+}
+#play .pl-wind { margin: 0; font-size: 20px; font-weight: 600; color: var(--accent); }
+#play .pl-wind b { font-weight: 800; }
+#play .pl-windsub { margin: -4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.3; }

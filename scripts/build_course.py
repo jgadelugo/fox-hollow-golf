@@ -1,16 +1,21 @@
-"""Turn the raw OpenStreetMap download for Fox Hollow Golf Club into the
-course data the web page uses.
+"""Turn the raw OpenStreetMap download for one course into the course data
+the web page uses.
 
-Input : data/osm_raw.json   (Overpass "out geom" response)
-Output: data/fox-hollow.geojson  (plain GeoJSON, for inspection / reuse)
-        course-data.js           (same data as `window.COURSE = {...}` so the
-                                  page works when opened straight from disk)
+    python scripts/build_course.py                         # Fox Hollow
+    python scripts/build_course.py --course spooky-brook   # any course in scripts/courses.json
+
+Input : the course's osm_raw.json   (Overpass "out geom" response, from scripts/fetch_osm.py)
+Output: the course's .geojson       (plain GeoJSON, for inspection / reuse)
+        the course's course-data.js (same data as `window.COURSE = {...}` so the
+                                     page works when opened straight from disk)
+        courses/index.js            (the list of built courses, for the page's picker)
+File locations per course: scripts/course_config.py.
 
 Each feature gets a `kind` (tee, green, fairway, bunker, water, hole, ...).
 Tees, greens and fairways also get `holes` — the hole number(s) they belong
 to — so the page can tell "on the green" and "fairway hit" for each hole.
 
-Re-download the raw data with scripts/fetch_osm.sh if the OSM map changes.
+Re-download the raw data with scripts/fetch_osm.py if the OSM map changes.
 """
 import json
 import math
@@ -19,14 +24,14 @@ from pathlib import Path
 from shapely.geometry import LineString, Point, Polygon, mapping, shape
 from shapely.ops import linemerge, polygonize, transform, unary_union
 
-ROOT = Path(__file__).resolve().parent.parent
-RAW = ROOT / "data" / "osm_raw.json"
+import course_config
 
-# Local flat projection (metres) centred on the course: plenty accurate
-# over a ~2 km area and avoids a pyproj dependency.
-LAT0 = 40.617
-M_PER_DEG_LAT = 111_132.0
-M_PER_DEG_LON = 111_320.0 * math.cos(math.radians(LAT0))
+ROOT = course_config.ROOT
+NEAR_M = 150   # features this close to the course boundary belong to it
+
+# Local flat projection (metres) centred on the course, set in main():
+# plenty accurate over a ~2 km area and avoids a pyproj dependency.
+M_PER_DEG_LON, M_PER_DEG_LAT = course_config.metres_per_degree(40.617)
 
 
 def to_m(x, y, z=None):
@@ -85,12 +90,18 @@ def relation_geom(el):
 
 
 def main():
-    raw = json.loads(RAW.read_text(encoding="utf-8"))
+    global M_PER_DEG_LON, M_PER_DEG_LAT
+    cfg = course_config.parse_args(__doc__)
+    raw = json.loads(cfg["raw"].read_text(encoding="utf-8"))
+    boundary_id = cfg["osm"]
     feats = []
     for el in raw["elements"]:
         tags = el.get("tags", {})
         kind = element_kind(tags)
         if not kind:
+            continue
+        # Only this course's boundary: a neighbouring course's outline may fall in the download box.
+        if kind == "course" and f"{el['type']}/{el['id']}" != boundary_id:
             continue
         if el["type"] == "node":
             geom = Point(el["lon"], el["lat"])
@@ -102,7 +113,27 @@ def main():
             continue
         feats.append({"kind": kind, "osm": f"{el['type']}/{el['id']}", "tags": tags, "geom": geom})
 
-    holes = sorted((f for f in feats if f["kind"] == "hole"), key=lambda f: int(f["tags"]["ref"]))
+    course = next((f for f in feats if f["kind"] == "course"), None)
+    if course is None:
+        raise SystemExit(f"course boundary {boundary_id} is not in {cfg['raw']}; re-run scripts/fetch_osm.py")
+    lat0 = cfg.get("lat0") or round(course["geom"].centroid.y, 3)
+    M_PER_DEG_LON, M_PER_DEG_LAT = course_config.metres_per_degree(lat0)
+    # A download box sized automatically around the boundary can catch a neighbouring course:
+    # keep only features near the boundary. A box set by hand in courses.json is kept whole.
+    if not cfg.get("bbox"):
+        near = m(course["geom"]).buffer(NEAR_M)
+        feats = [f for f in feats if m(f["geom"]).intersects(near)]
+    holes = [f for f in feats if f["kind"] == "hole" and str(f["tags"].get("ref", "")).isdigit()]
+    refs = [int(f["tags"]["ref"]) for f in holes]
+    dupes = sorted({r for r in refs if refs.count(r) > 1})
+    if dupes:
+        raise SystemExit(f"holes {dupes} are mapped more than once: a club with several courses needs splitting first")
+    holes.sort(key=lambda f: int(f["tags"]["ref"]))
+    if len(holes) < 9:
+        raise SystemExit(f"only {len(holes)} numbered holes (golf=hole with ref) are mapped; need at least 9")
+    if sorted(refs) != list(range(1, len(refs) + 1)):
+        # The page numbers holes 1..N; a gap would need a hand-placed hole (plans/any-course.md, Phase 2).
+        raise SystemExit(f"hole numbers {sorted(refs)} are not 1..{len(refs)}")
     hole_m = {int(h["tags"]["ref"]): m(h["geom"]) for h in holes}
 
     def nearest_hole(pt_m, which):
@@ -173,23 +204,32 @@ def main():
 
     geojson = rnd(geojson)
     course = {
-        "name": "Fox Hollow Golf Club",
-        "location": "Branchburg, NJ",
+        "name": cfg["name"],
+        "location": cfg["location"],
         "source": "OpenStreetMap contributors (ODbL)",
         "holes": rnd(hole_info),
         "features": geojson,
     }
-    (ROOT / "data" / "fox-hollow.geojson").write_text(json.dumps(geojson), encoding="utf-8")
-    (ROOT / "course-data.js").write_text(
+    if not cfg.get("legacy"):
+        # Fox Hollow's file predates these; the page falls back to the same values for it.
+        course.update({"id": cfg["id"], "osm": boundary_id, "lat0": lat0})
+    for p in (cfg["geojson"], cfg["course_js"]):
+        p.parent.mkdir(parents=True, exist_ok=True)
+    cfg["geojson"].write_text(json.dumps(geojson), encoding="utf-8")
+    cfg["course_js"].write_text(
         "// Generated by scripts/build_course.py from OpenStreetMap data (ODbL). Do not edit.\n"
         "window.COURSE = " + json.dumps(course) + ";\n",
         encoding="utf-8",
     )
+    course_config.write_index()
 
     print(f"{len(feats)} features")
     for h in hole_info:
         print(f"hole {h['number']:2d} par {h['par']} {h['yards']:4d} yds  tees={h['tees']} green={h['green']} fairway={h['fairway']} hcp={h['handicap']}")
     print("par total", sum(h["par"] for h in hole_info))
+    missing = [h["number"] for h in hole_info if not h["green"]]
+    if missing:
+        print("WARNING: no green mapped for holes", missing)
     for r in report:
         print(*r)
 

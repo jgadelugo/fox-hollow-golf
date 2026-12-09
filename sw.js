@@ -9,7 +9,7 @@
 const SHELL = "fh-shell-v1", LIBS = "fh-libs-v1", TILES = "fh-tiles-v1";
 const MAX_TILES = 800;          // roughly the whole course at the zoom levels the map uses
 const SLOW_MS = 2500;           // how long to wait for the network before showing the saved copy
-const APP_FILES = ["./", "course-data.js", "green-data.js", "group/", "manifest.webmanifest", "icons/icon-192.png"];
+const APP_FILES = ["./", "course-data.js", "green-data.js", "play.css", "play-logic.js", "play.js", "sim.css", "sim-logic.js", "sim.js", "group/", "manifest.webmanifest", "icons/icon-192.png"];
 const LIB_FILES = [
   "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css",
   "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js",
