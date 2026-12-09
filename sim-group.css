@@ -1,2 +1,128 @@
-/* Pass-and-play: the players card, the hand-off banner, and the group hole and round cards (sim-group-ui.js).
-   Scoped under #sim like sim.css. UNIT 0 STUB: unit B fills this in. */
+/* Pass-and-play: the players card, the hand-off banner, the top bar and the group hole and round cards
+   (sim-group-ui.js). Scoped under #sim like sim.css; reuses its classes (sim-hole, sim-score, sim-cardin, sim-k...). */
+
+/* A colour chip: the player's colour with a dark outline (so white shows on a light panel) and a pale ring (so
+   a dark chip shows on a dark panel). Set --c on the chip or on any parent. */
+#sim .sg-chip { display: inline-block; flex: 0 0 auto; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 6px;
+  background: var(--c, #888); border: 2px solid #1b2430; box-shadow: 0 0 0 1px rgba(255,255,255,.55); }
+#sim .sg-chip.big { width: 16px; height: 16px; margin-right: 0; vertical-align: middle; }
+
+/* The pad slot: sim.js hides the swing pad while the banner is there. */
+#sim .sim-pad[hidden] { display: none; }
+
+/* ---- top bar ---- */
+#sim .sg-hole b { display: flex; align-items: center; min-width: 0; }
+#sim .sg-hole b .sg-nm { color: var(--ink); font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#sim .sg-hole span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- the hand-off banner: exactly the swing pad's height, so the map never resizes between turns ---- */
+#sim .sg-banner { height: 132px; max-width: 640px; width: 100%; margin: 0 auto; display: grid; grid-template-rows: minmax(0, 1fr); gap: 6px; overflow: hidden; min-width: 0; }
+#sim .sg-banner.has-top { grid-template-rows: auto minmax(0, 1fr); }
+#sim .sg-bn-top { display: flex; align-items: stretch; gap: 6px; min-width: 0; min-height: 44px; }
+#sim .sg-bn-res { flex: 1 1 0; min-width: 0; display: grid; align-content: center; gap: 2px; }
+#sim .sg-bn-res p { margin: 0; }
+#sim .sg-result { display: flex; align-items: flex-start; gap: 0; font-size: 13px; font-weight: 700; line-height: 1.25; padding: 2px 6px; border-radius: 8px; border-left: 4px solid var(--c, var(--line)); background: var(--chip); }
+#sim .sg-result .sg-chip { margin-top: 2px; }
+#sim .sg-result span:last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; min-width: 0; }
+#sim .has-cheer .sg-result span:last-child { -webkit-line-clamp: 2; }
+#sim .sg-result.good { color: var(--good); }
+#sim .sg-result.bad { color: var(--bad); }
+#sim .sg-result.big { font-size: 15px; font-weight: 800; background: var(--shot); color: #1d2419; border-left-color: #1d2419; }
+#sim .sg-result.big .sg-chip { border-color: #1d2419; }
+@keyframes sg-pop { 0% { transform: scale(.82); opacity: .3; } 55% { transform: scale(1.07); opacity: 1; } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: no-preference) {
+  #sim .sg-result.big { animation: sg-pop .45s ease-out both; transform-origin: left center; }
+}
+#sim .sg-cheer { font-size: 12px; font-style: italic; color: var(--muted); line-height: 1.25; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sim .sg-cheer b { font-style: normal; font-weight: 600; color: var(--ink); }
+#sim button.sg-mull { flex: 0 1 40%; min-height: 44px; padding: 2px 8px; font-size: 13px; font-weight: 600; line-height: 1.2; white-space: normal; overflow: hidden; }
+#sim button.sg-mull.free { border-style: dashed; }
+
+/* The big target. Dark on purpose: the player's colour (yellow, white too) reads on it in light and dark mode. */
+#sim button.sg-go { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; min-width: 0; min-height: 0; padding: 4px 12px; border-radius: 14px;
+  background: #1c2a1f; color: #fff; border: 3px solid var(--c, #fff); cursor: pointer; font-size: 13px; overflow: hidden; }
+#sim button.sg-go:active { filter: brightness(1.25); }
+#sim .sg-gochar { flex: 0 0 auto; display: grid; place-items: center; width: 38px; }
+#sim .sg-gochar .sim-golfer { display: block; line-height: 0; }
+#sim .sg-gotxt { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; line-height: 1.2; }
+#sim .sg-goname { font-size: 18px; font-weight: 800; color: var(--c, #fff); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 1px rgba(0,0,0,.8); }
+#sim .sg-stakes { font-size: 13px; color: #fff; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#sim .has-top .sg-stakes { -webkit-line-clamp: 1; }
+#sim .sg-gosub { font-size: 12px; font-weight: 700; color: #1c2a1f; background: var(--c, #fff); border-radius: 999px; padding: 1px 8px; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+
+/* ---- shared card bits ---- */
+#sim .sim-cardin.sg-players, #sim .sim-cardin.sg-round, #sim .sim-cardin.sg-hole-card { text-align: left; }
+#sim .sg-players .sim-name, #sim .sg-round .sim-name, #sim .sg-hole-card .sim-name, #sim .sg-hole-card .sim-k, #sim .sg-round .sim-k { text-align: center; }
+#sim .sg-h { margin: 6px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+#sim .sim-cardin { min-width: 0; }
+
+/* ---- players card ---- */
+#sim .sg-plist { display: grid; gap: 8px; }
+#sim .sg-prow { display: grid; gap: 4px; padding: 8px; border-radius: 12px; background: var(--chip); border-left: 5px solid var(--c, var(--line)); min-width: 0; }
+#sim .sg-pl1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#sim .sg-pl1 input { flex: 1 1 0; min-width: 0; min-height: 48px; font-size: 16px; padding: 0 10px; }
+#sim button.sg-ctile { flex: 0 0 auto; width: 50px; min-height: 54px; height: 54px; padding: 0; display: grid; place-items: center; border-radius: 10px; background: #3a6b46; border-color: #1c2a1f; }
+#sim .sg-prow.open button.sg-ctile { border-color: var(--shot); box-shadow: 0 0 0 2px var(--shot) inset; }
+#sim .sg-ctile .sim-golfer { display: block; line-height: 0; }
+#sim .sg-pl2 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#sim button.sg-bagbtn { flex: 0 0 auto; min-height: 44px; font-size: 14px; padding: 0 12px; }
+#sim .sg-cname { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sim button.sg-del { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0; font-size: 16px; color: var(--bad); }
+/* The character picker: a scrolling row under the one player. */
+#sim .sg-picker { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 6px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+#sim .sg-picker::-webkit-scrollbar { display: none; }
+#sim .sg-picker .pk { flex: none; width: 66px; min-height: 0; scroll-snap-align: center; border: 2px solid transparent; border-radius: 12px; background: #3a6b46; padding: 6px 2px 4px; text-align: center; color: #1c2a1f; cursor: pointer; }
+#sim .sg-picker .pk .art { display: flex; justify-content: center; align-items: flex-end; height: 50px; }
+#sim .sg-picker .pk .sim-golfer { display: block; line-height: 0; }
+#sim .sg-picker .pk .nm { font-size: 11px; line-height: 1.15; margin-top: 3px; color: #fff; font-weight: 600; min-height: 26px; display: flex; align-items: center; justify-content: center; }
+#sim .sg-picker .pk[aria-pressed="true"] { border-color: #ffd84a; background: #2a5a37; box-shadow: 0 0 0 2px #fff inset; }
+#sim .sg-picker .pk[aria-pressed="true"] .nm { color: #ffd84a; }
+#sim .sg-picker .pk > * { pointer-events: none; }
+#sim .sg-bio { margin: 0; font-size: 12px; line-height: 1.35; color: var(--muted); }
+#sim .sg-bio b { color: var(--ink); }
+#sim button.sg-add { min-height: 44px; border-style: dashed; background: transparent; }
+
+#sim .sg-seg { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 4px; }
+#sim .sg-seg button { min-height: 48px; padding: 2px 0; display: grid; align-content: center; gap: 0; line-height: 1.15; min-width: 0; overflow: hidden; }
+#sim .sg-seg button b { font-size: 13px; white-space: nowrap; }
+#sim .sg-seg button small { font-size: 11px; color: var(--muted); white-space: nowrap; }
+#sim .sg-seg button.on small { color: inherit; opacity: .85; }
+#sim .sg-fld { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; }
+#sim .sg-fld select { flex: 0 1 60%; min-width: 0; min-height: 44px; font-size: 16px; }
+#sim .sg-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#sim .sg-opts button { min-height: 48px; padding: 2px 8px; display: grid; align-content: center; text-align: left; line-height: 1.2; min-width: 0; overflow: hidden; font-weight: 400; }
+#sim .sg-opts button small { font-size: 11px; color: var(--muted); }
+#sim .sg-opts button b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sim button.sg-same { min-height: 48px; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sim .sg-go2 { grid-template-columns: 1fr 2fr; margin-top: 2px; }
+#sim .sg-go2 .primary { min-height: 52px; font-size: 17px; }
+
+/* ---- hole card ---- */
+#sim .sg-hrows { display: grid; gap: 6px; }
+#sim .sg-hrow { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: var(--chip); border-left: 5px solid var(--c, var(--line)); min-width: 0; }
+#sim .sg-hrow.best { box-shadow: 0 0 0 2px var(--shot) inset; }
+#sim .sg-hn { flex: 1 1 auto; min-width: 0; font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sim .sg-hl { flex: 0 0 auto; font-size: 13px; color: var(--muted); }
+#sim .sg-hs { flex: 0 0 auto; min-width: 1.4em; text-align: right; font-size: 28px; font-weight: 800; line-height: 1.1; }
+
+/* ---- round card ---- */
+#sim .sg-stand { display: grid; gap: 4px; }
+#sim .sg-srow { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 10px; background: var(--chip); border-left: 5px solid var(--c, var(--line)); min-width: 0; }
+#sim .sg-sn { flex: 1 1 auto; min-width: 0; font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sim .sg-ss { flex: 0 1 auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+#sim .sg-st { flex: 0 0 auto; min-width: 1.6em; text-align: right; font-size: 22px; font-weight: 800; }
+#sim .sg-sc { margin-bottom: 0; }
+#sim .sg-sc th:first-child { width: 50px; }
+#sim .sg-sc .hn { cursor: default; height: 28px; }
+#sim .sg-sc .hn:hover { background: transparent; }
+#sim .sg-sc .hn.cur:hover { background: var(--shot); }
+#sim .sg-sc th.sg-th { color: var(--ink); font-weight: 600; font-size: 11px; white-space: nowrap; overflow: hidden; }
+#sim .sg-sc th.sg-th .sg-chip { width: 8px; height: 8px; margin-right: 3px; border-width: 1.5px; vertical-align: 0; }
+#sim .sg-sc td { height: 26px; }
+#sim .sg-sc .s { width: 18px; height: 18px; }
+#sim .sg-gameline { margin: 0; }
+#sim .sg-awards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#sim .sg-award { display: grid; gap: 1px; padding: 6px 8px; border-radius: 10px; background: var(--chip); line-height: 1.25; min-width: 0; overflow: hidden; }
+#sim .sg-award small { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+#sim .sg-an { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sim .sg-ad { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

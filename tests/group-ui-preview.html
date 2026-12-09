@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pass-and-play screens (preview)</title>
+<link rel="stylesheet" href="../sim.css">
+<link rel="stylesheet" href="../sim-group.css">
+<style>
+/* COPY of the base styles in index.html's <style> (variables, button/input base, scorecard table), so the cards can be
+   seen and measured without the map. If index.html changes these, change them here too. */
+:root {
+  --bg: #f4f5f1; --panel: #ffffff; --ink: #1d2419; --muted: #646d5f; --line: #dfe3da; --accent: #2f6f3e; --accent-ink: #ffffff;
+  --chip: #eef1ea; --shot: #ffd23f; --pen: #d64545; --good: #2f8f4e; --bad: #b5463c; --under: #c0392b; --over: #2c5aa0;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121510; --panel: #1a1e17; --ink: #e7ebe2; --muted: #9aa392; --line: #2c3328; --accent: #5fae6f; --accent-ink: #0f140d;
+    --chip: #252b21; --good: #6cc685; --bad: #e07a6f; --under: #ff7b6b; --over: #7fa8ea; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+html { touch-action: manipulation; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-x: hidden; }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--chip); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; min-height: 40px; }
+button:hover { border-color: var(--muted); }
+button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+select, input[type="text"], input[type="date"] { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; min-width: 0; min-height: 40px; }
+.sc { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; margin-bottom: 8px; }
+.sc th, .sc td { border: 1px solid var(--line); text-align: center; padding: 3px 0; }
+.sc th:first-child { width: 44px; text-align: left; padding-left: 4px; color: var(--muted); font-weight: 500; }
+.sc .tot { font-weight: 700; background: var(--chip); width: 34px; }
+.sc .hn { cursor: pointer; height: 36px; }
+.sc .cur { background: var(--shot) !important; color: #1d2419; }
+.sc .s { display: inline-grid; place-items: center; width: 20px; height: 20px; }
+.sc .s.birdie { border: 1.5px solid var(--under); border-radius: 50%; color: var(--under); }
+.sc .s.eagle { border: 1.5px solid var(--under); border-radius: 50%; box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--under); color: var(--under); }
+.sc .s.bogey { border: 1.5px solid var(--over); color: var(--over); }
+.sc .s.double { border: 1.5px solid var(--over); box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--over); color: var(--over); }
+
+/* Preview only: a stand-in for the map wrapper. */
+.mapwrap { position: relative; height: 100dvh; overflow: hidden; }
+.frame { position: relative; height: 640px; max-width: 420px; margin: 0 0 24px; overflow: hidden; border: 1px solid var(--line); }
+.mapwrap #map, .frame #map { position: absolute; left: 0; right: 0; top: var(--sim-top, 0px); bottom: var(--sim-bot, 0px);
+  background: repeating-linear-gradient(135deg, #2b3a26 0 24px, #324530 24px 48px); color: #cfe0c8; display: grid; place-items: center; font-size: 13px; }
+.stackhead { font: 600 13px system-ui; margin: 8px 0 4px; color: var(--muted); }
+</style>
+</head>
+<body>
+<!-- Real scripts under test. -->
+<script src="../characters.js"></script>
+<script src="../sim-group-ui.js"></script>
+<script src="fixtures/group-round.js"></script>
+<script>
+(function () {
+  const UI = SimGroupUI, V = GroupFixture.vm, SC = SimCharacters;
+  const charSvg = (id, c) => SC.svg(id, c);
+
+  // A 4-player, 18-hole round with long-ish names and awards, for the biggest scorecard.
+  function round18() {
+    const pars = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 3, 4, 5, 4];
+    const plays = [
+      { name: "Bartholomew", color: "#e8402f", d: [0, 1, 0, 0, 1, -1, 0, 2, 0, 1, 0, 0, -1, 1, 0, 0, 1, 0] },
+      { name: "Dana-Marie", color: "#2f7de8", d: [1, 0, 0, 1, 0, 0, 1, 0, 2, 0, 1, 0, 0, 0, 1, 1, 0, 1] },
+      { name: "Joe", color: "#f5c518", d: [0, 0, 1, 0, 0, 2, 0, 1, 0, 0, 0, -1, 1, 0, 0, 0, 1, 2] },
+      { name: "Sam Wellington", color: "#ffffff", d: [2, 1, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 2, 1, 0] },
+    ];
+    const rows = plays.map((p, i) => {
+      const cells = pars.map((par, h) => par + p.d[h]), total = cells.reduce((a, b) => a + b, 0);
+      return { name: p.name, color: p.color, cells, total, standing: i === 0 ? "7 skins" : i === 1 ? "4 skins" : "3 skins" };
+    });
+    return {
+      title: "Skins · Fox Hollow Golf Club", sub: "Bartholomew wins with 7 skins",
+      holes: pars.map((par, i) => ({ n: i + 1, par })), rows,
+      gameLine: "Skins: Bartholomew 7 · Dana-Marie 4 · Joe 3 · Sam Wellington 0 · 4 left over",
+      awards: [
+        { title: "Longest drive", name: "Sam Wellington", color: "#ffffff", detail: "312 yds, hole 5" },
+        { title: "Closest to the pin", name: "Dana-Marie", color: "#2f7de8", detail: "4 ft, hole 15" },
+        { title: "Longest putt holed", name: "Bartholomew", color: "#e8402f", detail: "41 ft, hole 12" },
+        { title: "Most water balls", name: "Joe", color: "#f5c518", detail: "3" },
+        { title: "Most putts", name: "Joe", color: "#f5c518", detail: "41" },
+        { title: "Worst hole", name: "Sam Wellington", color: "#ffffff", detail: "+4, hole 1" },
+      ],
+      done: true, cur: 18,
+    };
+  }
+
+  const info = '<span class="lie lie-fairway">Fairway</span><span class="sim-msg"><b>150</b> to pin</span>';
+  const bag = ["Dr", "3w", "5i", "6i", "7i", "8i", "9i", "PW", "SW"].map(c => `<button class="sim-club"><b>${c}</b><span>150</span></button>`).join("");
+  const pad = '<div class="sim-pad"><div class="sim-padtxt">Drag down to swing back, then flick up</div></div>';
+
+  // Each state: the top bar, what goes in the pad slot, and the card over the map (if any).
+  const STATES = {
+    topbar: () => ({ top: UI.topBar(V.topBar), pad }),
+    "topbar-long": () => ({ top: UI.topBar(V.topBarLong), pad }),
+    players: () => ({ top: UI.topBar(V.topBar), pad, card: UI.playersCard(V.players, charSvg, SC.list) }),
+    handoff: () => ({ top: UI.topBar(V.topBar), pad: UI.handoffBanner(V.handoff, charSvg) }),
+    "handoff-big": () => ({ top: UI.topBar(V.topBar), pad: UI.handoffBanner(V.handoffBig, charSvg) }),
+    "handoff-wet": () => ({ top: UI.topBar(V.topBar), pad: UI.handoffBanner(V.handoffWet, charSvg) }),
+    // Worst case for the 132 px: a long result, a cheer line, a mulligan and long stakes, on the longest name.
+    "handoff-worst": () => ({ top: UI.topBar(V.topBar), pad: UI.handoffBanner({
+      result: { name: "Bartholomew", color: "#e8402f", text: "HOLE IN ONE! Bartholomew-James aces the 7th with a Driver", tone: "big" },
+      cheer: { charName: "Sir Putt-a-Lot", line: "Raises the visor. Bows to the crowd, to nobody." },
+      mull: { pid: "p1", label: "Bartholomew: take it again · 1 left", breakfast: false },
+      next: { pid: "p4", name: "Wellington-Smythe", color: "#ffffff", char: "yeti", stakes: "16 ft for birdie · to halve the skin", sub: "tap when you have the phone" } }, charSvg) }),
+    hole: () => ({ top: UI.topBar(V.topBar), pad, card: UI.holeCard(V.holeCard) }),
+    round: () => ({ top: UI.topBar(V.topBar), pad, card: UI.roundCard(V.roundCard) }),
+    round18: () => ({ top: UI.topBar(V.topBar), pad, card: UI.roundCard(round18()) }),
+  };
+
+  /** One screen with the same structure as sim.js's build(): top bar, map, bottom (info, bag, pad slot), card. */
+  function screen(host, key) {
+    const s = STATES[key]();
+    const wrap = document.createElement("div");
+    wrap.id = "sim";
+    wrap.innerHTML = `<div class="sim-top">${s.top}</div><div id="map">map</div>
+      <div class="sim-bot"><div class="sim-info">${info}</div><div class="sim-bag">${bag}</div>${s.pad}</div>
+      <div class="sim-card"${s.card ? "" : " hidden"}>${s.card || ""}</div>`;
+    host.appendChild(wrap);
+    const top = wrap.querySelector(".sim-top"), bot = wrap.querySelector(".sim-bot");
+    host.style.setProperty("--sim-top", top.offsetHeight + "px");
+    host.style.setProperty("--sim-bot", bot.offsetHeight + "px");
+    const sel = wrap.querySelector(".sg-picker .pk[aria-pressed=true]");   // what sim.js should do after opening a picker
+    if (sel) sel.parentElement.scrollLeft = Math.max(0, sel.offsetLeft - 90);
+  }
+
+  const q = new URLSearchParams(location.search).get("s");
+  if (q && STATES[q]) {
+    const host = document.createElement("div");
+    host.className = "mapwrap";
+    document.body.appendChild(host);
+    screen(host, q);
+  } else {
+    Object.keys(STATES).forEach(k => {
+      const h = document.createElement("div"); h.className = "stackhead"; h.textContent = k; document.body.appendChild(h);
+      const host = document.createElement("div"); host.className = "frame"; document.body.appendChild(host);
+      screen(host, k);
+    });
+  }
+})();
+</script>
+</body>
+</html>

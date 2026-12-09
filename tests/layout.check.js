@@ -60,6 +60,9 @@ const STATES = [
   { name: "spooky-brook-map", url: "?course=spooky-brook", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "grassy-hill-map", url: "?course=grassy-hill", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "group-page", url: "group/", run: async () => {}, plain: true },
+  // The pass-and-play screens on their own page, no map (tests/group-ui-preview.html).
+  ...["topbar", "topbar-long", "players", "handoff", "handoff-big", "handoff-wet", "handoff-worst", "hole", "round", "round18"].map(s =>
+    ({ name: "group-ui-" + s, url: "tests/group-ui-preview.html?s=" + s, run: async () => {}, plain: true })),
 ].filter(s => !ONLY || s.name.includes(ONLY));
 
 /* WebKit on Windows divides the window by the display scaling (125% turns a 393px iPhone into 314px), and in
