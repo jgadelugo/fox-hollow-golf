@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": [
+      "Bash(git fetch *)",
+      "PowerShell(git fetch *)",
+      "WebFetch(domain:golfpass.com)",
+      "WebFetch(domain:stymie.golf)"
+    ]
+  }
+}
