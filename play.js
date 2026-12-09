@@ -48,6 +48,16 @@
     if (!PL() || !PL().hazardsInPlay) return [];
     try { return (PL().hazardsInPlay(p, HOLES[n].line, hazards(), {}) || []).slice().sort((a, b) => a.reach - b.reach); } catch (e) { return []; }
   }
+  // The plan you saved in the night-before practice round (sim.js), shown in Tee mode.
+  const PLAN_KEY = "golf." + COURSE_ID + ".plan.v1";
+  function planHTML(n) {
+    const all = lsGet(PLAN_KEY, null), pl = all && all.holes && all.holes[n];
+    if (!pl || !pl.club) return "";
+    let t;
+    if (window.SimLogic) t = window.SimLogic.planText(pl, HOLES[n].line);
+    else t = `Plan: ${pl.club}${pl.side ? " " + pl.side : ""}${pl.leaves ? " · leaves ~" + pl.leaves : ""}`;
+    return t ? `<p class="pl-plan">📌 ${esc(t)}</p>` : "";
+  }
   const hazText = h => `${h.kind === "water" ? "Water" : "Bunker"} ${h.side} · ${rnd(h.reach)} reach · ${rnd(h.carry)} carry`;
 
   function position(n) {
@@ -133,12 +143,12 @@
     if (mode === "tee") {
       if (h.par === 3) {
         const w = hazardsFor(pos.p, n).find(x => x.kind === "water");
-        return trio(greenD(pos.p, n), false) + (w ? `<p class="pl-warn">${esc(hazText(w))}</p>` : "");
+        return trio(greenD(pos.p, n), false) + planHTML(n) + (w ? `<p class="pl-warn">${esc(hazText(w))}</p>` : "");
       }
       // Only what a tee shot can reach: on a par 5 the greenside bunkers are a second-shot worry.
       // A bunker matters off the tee only where drives land; water anywhere in reach does.
       const hz = hazardsFor(pos.p, n).filter(x => x.reach <= TEE_REACH && (x.kind === "water" || x.carry >= TEE_LAND)).slice(0, 3);
-      return yardsBlock(yards(pos.p, pin), "yds to the pin")
+      return yardsBlock(yards(pos.p, pin), "yds to the pin") + planHTML(n)
         + (hz.length ? `<ul class="pl-haz">${hz.map(x => `<li>${esc(hazText(x))}</li>`).join("")}</ul>` : "");
     }
     if (mode === "pin") {

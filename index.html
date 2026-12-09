@@ -1493,8 +1493,8 @@ window.addEventListener("resize",() => { clearTimeout(window.__rz); window.__rz 
 if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 <script src="play-logic.js"></script>
+<script src="sim-logic.js"></script>   <!-- before play.js: its Tee mode words the saved plan -->
 <script src="play.js"></script>
-<script src="sim-logic.js"></script>
 <script src="sim.js"></script>
 </body>
 </html>

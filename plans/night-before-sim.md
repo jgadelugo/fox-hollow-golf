@@ -1,6 +1,6 @@
 # Night before: play the course on your phone before you play it for real
 
-Status: written 2026-12-08 and updated the same day for the any-course work (`?course=`, course packs in `courses/<id>/`, merged on origin/main in 8affbcb). **Phase 1 built 2026-12-08** with the default decisions (bold below): `sim-logic.js`, `sim.js`, `sim.css`, `tests/sim-logic.test.js`. Phases 2 and 3 not started.
+Status: written 2026-12-08 and updated the same day for the any-course work (`?course=`, course packs in `courses/<id>/`, merged on origin/main in 8affbcb). **Phase 1 built 2026-12-08** with the default decisions (bold below): `sim-logic.js`, `sim.js`, `sim.css`, `tests/sim-logic.test.js`. **Phase 2 built 2026-12-08** (see "As built" under Phases). Phase 3 not started.
 
 ## Why
 
@@ -87,6 +87,8 @@ About 10 lines. Build on origin/main (8affbcb or later), which already has the c
    - After a tee shot, **Save as my plan** stores the club and aim point for that hole in `golf.<id>.plan.v1`. Replaying the hole can overwrite it.
    - The play screen's Tee mode shows the plan under the yardage: "Plan: 5W at the left half · leaves ~150".
    - **Which club off the tee?** plays the tee shot 500 times with each of 2–3 clubs and your spread, scores where they finish with a simple strokes-to-hole-out table by distance and lie, and shows the average ("Driver 4.6 · 5W 4.3"). The table is a rough amateur baseline, labelled as an estimate.
+   - *As built:* the plan is `{holes: {n: {club, aim, from, total, side, leaves, bag, date}}}` in `golf.<id>.plan.v1`. The play screen words it at display time with `SimLogic.planText(plan, HOLES[n].line)` (so `sim-logic.js` now loads before `play.js`): `aimSide` puts the aim left / centre (within 4 yds) / right of the nearest leg of the hole line, "at the left half" up to 18 yds and "25 yds left" past that; `planLeaves` is the yards to the pin from where the club's normal distance on that line finishes, rounded to 5 ("pin high" under 10). The button shows after the tee shot and on the hole-done card; the scorecard card has a Plan row (club per hole). Replaying a hole with a plan starts the tee with the planned club and target ("📌 your plan").
+   - *As built:* **Which club?** (`teeCandidates`, `strokesToHoleOut`, `compareTeeClubs` in `sim-logic.js`): the driver, your picked club, and the clubs nearest 25 and 50 yds shorter (no wedges), 500 full straight swings each with the bag's spread and the same seed per hole, aimed down the hole line at each club's distance or at your target if you moved it. Off course is stroke and distance from the tee. The table is a hand-made bogey-golfer baseline (about 5 from 400 yds on the tee, 2 putts from 10 yds on the green; rough +0.12 to +0.35, sand +0.45). One club per timer tick, so the screen draws before it computes; about 60 ms a hole on a laptop.
 3. **Extras.**
    - Behind-the-ball view: tilt the map (MapLibre pitch, turned off today with `pitchWithRotate: false`) for the swing, flat for the flight.
    - Wind: typed in or from the forecast for your tee time, applied to the flight, with plays-like distances. See **Wind** below.

@@ -33,6 +33,20 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
 #sim .sim-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 40px; max-width: 640px; width: 100%; margin: 0 auto; }
 #sim .sim-info .sim-msg { flex: 1; font-size: 15px; min-width: 0; }
 #sim .sim-info .sim-msg b { font-size: 18px; }
+/* Wide enough to read before the buttons beside it wrap to their own line (a 320 px phone). */
+#sim .sim-info .sim-msg { flex: 1 1 150px; }
+#sim .sim-info button.sim-sm { white-space: nowrap; }
+#sim button.sim-saved { opacity: .75; }
+/* "Which club?": the averages, each a button that picks that club. */
+#sim .sim-cmp { flex: 1 1 100%; min-width: 0; background: var(--chip); border-left: 4px solid var(--shot); border-radius: 8px; padding: 6px 8px; display: grid; gap: 4px; }
+#sim .sim-cmprow { display: flex; flex-wrap: wrap; gap: 6px; }
+#sim .sim-cmpc { min-height: 36px; padding: 0 10px; font-size: 14px; white-space: nowrap; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
+#sim .sim-cmpc.best { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#sim .sim-cmpc.wait { color: var(--muted); }
+#sim .sim-cmp small { color: var(--muted); font-size: 12px; line-height: 1.3; }
+#sim .sim-plan { display: grid; gap: 4px; justify-items: center; }
+#sim .sim-plan span { color: var(--muted); font-size: 13px; }
+#sim .sc .sim-pl { font-size: 11px; font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: clip; white-space: nowrap; }
 #sim .sim-read { flex: 1 1 100%; background: var(--chip); border-left: 4px solid var(--shot); border-radius: 8px; padding: 6px 10px; font-size: 14px; font-weight: 600; }
 #sim .lie { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line); white-space: nowrap; }
 

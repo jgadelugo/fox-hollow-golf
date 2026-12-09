@@ -9,6 +9,8 @@
   const SL = window.SimLogic;
   if (!SL) return;
   const KEY = "golf." + COURSE_ID + ".sim.v1";
+  const PLAN_KEY = "golf." + COURSE_ID + ".plan.v1";   // {holes: {n: plan}}: read by the play screen's Tee mode
+  const CMP_N = 500;                         // tee shots per club for "Which club?"
   const BAG_KEY = "golf.sim.bag";            // "learned" or "default", the same on every course
   const MAXPULL = 110;                       // px of backswing for a full swing
   const PICKUP = 12;                         // strokes: a hole stops here ("picked up")
@@ -18,6 +20,7 @@
     return ids.map(id => ({ id, key: id === "fox-hollow" ? "foxhollow.rounds.v1" : "golf." + id + ".rounds.v1" }));
   };
   const gauss = SL.gaussFrom(Math.random);
+  const SHORT = { Driver: "Dr", Hybrid: "Hy" };   // club names that fit a scorecard cell
   const an = v => (v === 8 || v === 11 || v === 18 || (v >= 80 && v < 90) ? "an" : "a");   // "an 18 ft putt"
   const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 
@@ -27,6 +30,8 @@
   let trace = null;                          // {flight, roll, upto}: the shot being drawn
   let read = null;                           // {n, from, c}: the caddy read on show
   let card = null;                           // "hole" or "round": the card over the map
+  let cmp = null;                            // {key, res, todo}: the "Which club?" comparison on show
+  let fromPlan = false;                      // the tee club and target came from your saved plan
   let root, topEl, infoEl, bagEl, padEl, meterEl, padTxt, cardEl;
   let simMarkers = [], golferM = null, ballM = null, aimM = null, aimLbl = null;
   let g = null;                              // the swing in progress
@@ -55,6 +60,59 @@
   }
   const onGreen = () => { const l = curLie(); return l.k === "green" && l.own !== false && !H().done; };
   const toPinYds = () => Math.round(yards(ballPos(), pin()));
+
+  /* ---------- your plan for tomorrow ---------- */
+  function plans() { const s = lsGet(PLAN_KEY, null); return s && s.holes && typeof s.holes === "object" ? s : { holes: {} }; }
+  const planFor = k => plans().holes[k] || null;
+  // The tee shot of this hole, if it was hit from the tee with a target (shots from before Phase 2 have none).
+  const teeShot = () => { const s = H().shots[0]; return s && s.aim && s.club !== "Putter" ? s : null; };
+  const samePlan = (p, s) => !!(p && s && p.club === s.club && p.aim && p.aim[0] === s.aim[0] && p.aim[1] === s.aim[1]);
+  function savePlan() {
+    const s = teeShot(); if (!s) return;
+    const all = plans(), from = s.from, total = s.total || bag()[s.club].total;
+    const side = SL.aimSide(s.aim, HOLES[n].line);
+    all.holes[n] = { club: s.club, aim: s.aim, from, total, side: side.words, leaves: SL.planLeaves(from, s.aim, pin(), total),
+      bag: bagMode, date: today() };
+    lsSet(PLAN_KEY, all);
+    toast(`Hole ${n} plan saved: ${SL.planText(all.holes[n], HOLES[n].line).replace(/^Plan: /, "")}. It shows on the play screen's Tee mode.`);
+    paint();
+  }
+
+  /* ---------- which club off the tee? ---------- */
+  const cmpKey = () => [n, bagMode, aimSet && aim ? aim.map(v => v.toFixed(6)).join(",") : "line"].join("|");
+  const canCompare = () => !H().done && !H().shots.length && HOLES[n].par >= 4 && !busy;
+  function compare() {
+    const b = ballPos(), p = pin(), bg = bag(), key = cmpKey();
+    const clubs = SL.teeCandidates(bg, club).map(c => ({
+      club: c, spec: bg[c],
+      aimBrg: aimSet && aim ? bearing(b, aim) : bearing(b, SL.aimPoint(b, HOLES[n].line, p, bg[c].total)),
+    }));
+    cmp = { key, res: [], todo: clubs.map(c => c.club) };
+    paint(); camera(true);                     // draw first (the clubs, waiting), then compute
+    const next = i => {
+      if (!cmp || cmp.key !== key || !on) return;
+      if (i >= clubs.length) { cmp.todo = []; paint(); camera(true); return; }   // the panel grew: keep the hole in view
+      const r = SL.compareTeeClubs({ from: b, pin: p, clubs: [clubs[i]], lieAt: simLieAt, n: CMP_N, seed: 1000 + n })[0];
+      cmp.res.push(r); cmp.todo = cmp.todo.slice(1);
+      paint();
+      setTimeout(() => next(i + 1), 20);
+    };
+    setTimeout(() => next(0), 40);
+  }
+  function cmpHTML() {
+    if (!cmp || cmp.key !== cmpKey() || !canCompare()) return "";
+    const res = cmp.res, dp = res.some((a, i) => res.some((b, j) => i !== j && a.avg.toFixed(1) === b.avg.toFixed(1))) ? 2 : 1;
+    const best = cmp.todo.length ? null : res.reduce((a, b) => (b.avg < a.avg ? b : a), res[0]);
+    const nm = c => (c === "Driver" ? "Driver" : c);
+    const items = res.map(r => `<button data-c="${r.club}" class="sim-cmpc${r === best ? " best" : ""}">${nm(r.club)} <b>${r.avg.toFixed(dp)}</b></button>`)
+      .concat(cmp.todo.map(c => `<span class="sim-cmpc wait">${nm(c)} …</span>`)).join("");
+    // The trouble that explains the numbers: water or off course 1 time in 10, sand 1 in 7.
+    const pct = v => Math.round(v * 100) + "%";
+    const trouble = r => [r.water >= 0.1 ? pct(r.water) + " water" : "", r.off >= 0.1 ? pct(r.off) + " off course" : "", r.sand >= 0.15 ? pct(r.sand) + " sand" : ""].filter(Boolean).join(", ");
+    const why = best ? res.filter(r => trouble(r)).map(r => `${nm(r.club)}: ${trouble(r)}. `).join("") : "";
+    return `<div class="sim-cmp"><div class="sim-cmprow">${items}</div>
+      <small>${why}Average strokes for the hole over ${CMP_N} tee shots each with your bag's spread, aimed ${aimSet ? "at your target" : "down the hole line"}. An estimate from a rough bogey-golfer table.</small></div>`;
+  }
 
   /* ---------- the bag ---------- */
   function shotsLogged() {
@@ -85,7 +143,9 @@
     read = null; aimSet = false;
     if (H().done) { club = null; aim = null; return; }
     if (onGreen()) { club = "Putter"; aim = pin(); return; }
-    const onTee = curLie().k === "tee";
+    const onTee = curLie().k === "tee", pl = onTee ? planFor(n) : null;
+    fromPlan = false;
+    if (pl && bag()[pl.club] && pl.aim) { club = pl.club; aim = pl.aim; aimSet = true; fromPlan = true; return; }   // rehearse your plan
     // Pick on what the club goes from this lie, so the rough or sand doesn't leave you short.
     const eff = {}; SL.BAG_ORDER.forEach(c => { eff[c] = { total: clubYds(c) }; });
     club = SL.pickClub(eff, toPinYds(), onTee, HOLES[n].par);
@@ -260,9 +320,13 @@
       if (read && read.c) info += `<span class="sim-read">${read.c.why ? esc(read.c.why) : esc(read.c.aimShort || read.c.aim) + " · like " + read.c.playsFt + " ft"}</span>`;
     } else {
       const k = lie.k === "tee" ? "fairway" : lie.k;
-      info = `<span class="lie lie-${esc(k)}">${esc(lie.label)}</span><span class="sim-msg"><b>${toPinYds()}</b> to pin${f && f.note ? " · " + esc(f.note) : ""}</span>`;
+      const pl = fromPlan && samePlan(planFor(n), { club, aim }) ? " · 📌 your plan" : "";
+      info = `<span class="lie lie-${esc(k)}">${esc(lie.label)}</span><span class="sim-msg"><b>${toPinYds()}</b> to pin${f && f.note ? " · " + esc(f.note) : ""}${pl}</span>`;
+      if (canCompare()) info += `<button data-a="which" class="sim-sm" title="Play the tee shot ${CMP_N} times with 2–3 clubs">Which club?</button>`;
     }
     if (d.shots.length && !busy) info += `<button data-a="mull" class="sim-sm" title="Take the last shot back">↶ Mulligan</button>`;
+    if (d.shots.length === 1 && !d.done && !busy && teeShot()) info += planBtn();
+    info += cmpHTML();
     infoEl.innerHTML = info;
     // The bag, or the putter and green speed on the green.
     if (d.done) bagEl.innerHTML = "";
@@ -286,6 +350,11 @@
     drawLines(); drawMarkers(); greenLines();
     map.setPaintProperty("holeline", "line-opacity", ["case", ["==", ["get", "ref"], n], 0.85, 0.2]);
     renderCard();
+  }
+  function planBtn() {
+    return samePlan(planFor(n), teeShot())
+      ? `<button class="sim-sm sim-saved" disabled>📌 Plan saved</button>`
+      : `<button data-a="plan" class="sim-sm" title="Save this club and target as hole ${n}'s plan for the real round">📌 Save as my plan</button>`;
   }
   function padIdle() {
     meterEl.style.width = "0";
@@ -314,24 +383,27 @@
         <p class="sim-name">${d.pickedUp ? s + " strokes" : esc(scoreName(s, HOLES[n].par))}</p>
         <p class="sim-k">${putts} putt${putts === 1 ? "" : "s"}${pen ? " · " + pen + " penalt" + (pen === 1 ? "y" : "ies") : ""}</p>
         <button data-a="${n < NH ? "nexthole" : "round"}" class="primary">${n < NH ? "Next: Hole " + (n + 1) + " ›" : "Round summary"}</button>
+        ${teeShot() ? `<div class="sim-plan">${planBtn()}<span>${esc(teeShot().club)} off the tee${planFor(n) && !samePlan(planFor(n), teeShot()) ? " · replaces " + esc(SL.planText(planFor(n), HOLES[n].line).replace(/^Plan: /, "")) : ""}</span></div>` : ""}
         <div class="sim-row"><button data-a="replay">Replay hole</button><button data-a="close">Look at the hole</button></div></div>`;
     } else {
-      const sc = scoreSoFar();
+      const sc = scoreSoFar(), all = plans().holes, np = Object.keys(all).filter(k => HOLES[k]).length;
       const half = (from, label) => {
-        let hn = "", par = "", s = "", pt = 0, tt = 0;
+        let hn = "", par = "", s = "", pr = "", pt = 0, tt = 0, pk = 0;
         for (let i = from; i < from + 9 && i <= NH; i++) {
-          const d = peek(i), v = d && d.done ? SL.holeStrokes(d) : null;
+          const d = peek(i), v = d && d.done ? SL.holeStrokes(d) : null, pl = all[i];
           hn += `<td class="hn${i === n ? " cur" : ""}" data-hole="${i}">${i}</td>`; par += `<td>${HOLES[i].par}</td>`; s += `<td>${v ?? ""}</td>`;
-          pt += HOLES[i].par; if (v != null) tt += v;
+          pr += `<td class="sim-pl"${pl ? ` title="${esc(SL.planText(pl, HOLES[i].line))}"` : ""}>${pl ? esc(SHORT[pl.club] || pl.club) : ""}</td>`;
+          pt += HOLES[i].par; if (v != null) tt += v; if (pl) pk++;
         }
-        return `<table class="sc"><tr><th>Hole</th>${hn}<td class="tot">${label}</td></tr><tr><th>Par</th>${par}<td class="tot">${pt}</td></tr><tr><th>Sim</th>${s}<td class="tot">${tt || ""}</td></tr></table>`;
+        return `<table class="sc"><tr><th>Hole</th>${hn}<td class="tot">${label}</td></tr><tr><th>Par</th>${par}<td class="tot">${pt}</td></tr><tr><th>Sim</th>${s}<td class="tot">${tt || ""}</td></tr>` +
+          `<tr><th>Plan</th>${pr}<td class="tot">${pk || ""}</td></tr></table>`;
       };
       cardEl.innerHTML = `<div class="sim-cardin sim-wide">
         <p class="sim-k">Practice round · ${esc(COURSE.name)}</p>
         <p class="sim-big">${sc.k ? sc.s : "—"}</p>
         <p class="sim-name">${sc.k ? fmtDiff(sc.s - sc.p) + " thru " + sc.k : "No holes finished yet"}</p>
         ${half(1, NH > 9 ? "Out" : "Tot")}${NH > 9 ? half(10, "In") : ""}
-        <p class="sim-k">Tap a hole to play it. Practice rounds stay out of your real rounds and stats.</p>
+        <p class="sim-k">Plan: the tee club you saved for each hole (${np} of ${NH}), shown on the play screen's Tee mode. Tap a hole to play it. Practice rounds stay out of your real rounds and stats.</p>
         <div class="sim-row"><button data-a="newround">New practice round</button><button data-a="close" class="primary">Back to hole ${n}</button></div></div>`;
     }
   }
@@ -382,6 +454,7 @@
     const r = SL.simulateShot({ from: b, aimBrg: bearing(b, aim), club: spec, swing: sw, factor: f, lieAt: simLieAt, gauss, pin: pin() });
     const rl = r.restLie || lie0;
     const shot = { club, from: b, to: r.rest, k: rl.k, lie: rl.label, own: rl.own, pen: r.penalty, kind: r.kind, yds: r.totalYds, carry: r.carryYds };
+    if (lie0.k === "tee") { shot.aim = aim; shot.total = spec.total; }   // for "Save as my plan"
     if (r.holed) shot.holed = true;
     play({ flight: r.flight, roll: r.roll, land: r.land }, () => {
       const d = H(); d.shots.push(shot);
@@ -503,6 +576,8 @@
         break;
       }
       case "read": showRead(); break;
+      case "plan": savePlan(); break;
+      case "which": compare(); break;
     }
   }
   function showRead() {

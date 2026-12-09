@@ -269,6 +269,101 @@
   /** Strokes on a sim hole: every swing, plus penalties. */
   const holeStrokes = h => h ? h.shots.length + h.shots.reduce((a, s) => a + (s.pen || 0), 0) : 0;
 
+  /* ---------- your plan for tomorrow ---------- */
+  /** Signed yards from the hole line to p, as you look down the hole from its tee: > 0 left, < 0 right.
+      Measured against the nearest segment of the line, so a dogleg's corner is judged on its own leg. */
+  function sideOfLine(p, line) {
+    const fr = frame(p), pts = line.map(fr.pt);
+    let best = Infinity, sign = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], d = segDistM([0, 0], a, b);
+      if (d < best) { best = d; sign = Math.sign((b[0] - a[0]) * (0 - a[1]) - (b[1] - a[1]) * (0 - a[0])) || 0; }
+    }
+    return sign * best / YD;
+  }
+  /** Where the aim sits across the hole: within 4 yds of the line is the centre, up to 18 yds a half,
+      farther than that "N yds left/right". Returns {side: "left" | "centre" | "right", yds, words}. */
+  function aimSide(aim, line) {
+    const s = sideOfLine(aim, line), a = Math.abs(s), side = a <= 4 ? "centre" : s > 0 ? "left" : "right";
+    const words = side === "centre" ? "at the centre" : a <= 18 ? `at the ${side} half` : `${Math.round(a / 5) * 5} yds ${side}`;
+    return { side, yds: Math.round(a), words };
+  }
+  /** What a tee shot plan leaves: yards to the pin from where the club's normal distance on the aim line
+      finishes, rounded to 5 ("~150"). Under 10 yds reads as "pin high". */
+  function planLeaves(from, aim, pin, totalYds) {
+    const rest = dest(from, bearingOf(from, aim), totalYds * YD), left = yardsBetween(rest, pin);
+    return left < 10 ? 0 : Math.round(left / 5) * 5;
+  }
+  /** The play screen's line for a saved plan: "Plan: 5W at the left half · leaves ~150". */
+  function planText(plan, line) {
+    if (!plan || !plan.club) return "";
+    const side = plan.aim && line && line.length > 1 ? aimSide(plan.aim, line).words : plan.side || "";
+    const leaves = plan.leaves == null ? "" : plan.leaves > 0 ? ` · leaves ~${plan.leaves}` : " · pin high";
+    return `Plan: ${plan.club}${side ? " " + side : ""}${leaves}`;
+  }
+
+  /* ---------- which club off the tee? ---------- */
+  // Strokes to hole out, a rough amateur (about bogey golf) baseline: an estimate, not tour data.
+  // Ground shots by yards from the pin on a good lie; putts by yards on the green.
+  const FW_TABLE = [[0, 2.3], [10, 2.5], [20, 2.65], [40, 2.85], [60, 3.0], [80, 3.1], [100, 3.2], [120, 3.35], [140, 3.5], [160, 3.65],
+    [180, 3.8], [200, 3.95], [220, 4.1], [250, 4.3], [300, 4.55], [350, 4.8], [400, 5.05], [450, 5.35], [500, 5.65], [550, 5.95], [600, 6.25]];
+  const GREEN_TABLE = [[0, 1.0], [1, 1.1], [2, 1.4], [3, 1.6], [5, 1.8], [7, 1.9], [10, 2.0], [17, 2.2], [30, 2.4], [50, 2.6]];
+  function interp(table, x) {
+    if (x <= table[0][0]) return table[0][1];
+    for (let i = 1; i < table.length; i++) {
+      const [x1, y1] = table[i];
+      if (x <= x1) { const [x0, y0] = table[i - 1]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); }
+    }
+    const [xa, ya] = table[table.length - 2], [xb, yb] = table[table.length - 1];
+    return yb + (yb - ya) * (x - xb) / (xb - xa);                 // past the end: on at the last slope
+  }
+  /** Expected strokes to hole out from `yds` yards in lie `lieK` (green, fairway, tee, rough, bunker).
+      Rough costs 0.12 to 0.35 of a stroke over the fairway, sand 0.45. A ball on another green plays
+      like the fairway. Water and off course are penalties, scored by the caller. */
+  function strokesToHoleOut(yds, lieK, own = true) {
+    const d = Math.max(0, yds);
+    if (lieK === "green" && own !== false) return interp(GREEN_TABLE, d);
+    const fw = interp(FW_TABLE, d);
+    if (lieK === "rough" || lieK === "off") return fw + Math.min(0.35, 0.12 + 0.0008 * d);
+    if (lieK === "bunker") return fw + 0.45;
+    return fw;
+  }
+  /** Two or three clubs worth comparing off a tee: the driver, the club you have picked, and the clubs
+      closest to 25 and 50 yds shorter than the driver (never a wedge). */
+  function teeCandidates(bag, picked) {
+    const long = BAG_ORDER.filter(c => bag[c] && !WEDGES.includes(c));
+    if (!bag.Driver) return long.slice(0, 3);
+    const out = ["Driver"];
+    if (picked && picked !== "Driver" && long.includes(picked)) out.push(picked);
+    const near = yds => long.filter(c => !out.includes(c)).sort((a, b) => Math.abs(bag[a].total - yds) - Math.abs(bag[b].total - yds))[0];
+    for (const off of [25, 50]) { if (out.length >= 3) break; const c = near(bag.Driver.total - off); if (c) out.push(c); }
+    return out;
+  }
+  /** Play the tee shot n times with each club (full, straight swings with the club's own spread) and score
+      where it finishes: 1 for the shot, any penalty, plus strokesToHoleOut from where it stopped (off the
+      course: stroke and distance, so the tee again). clubs: [{club, spec, aimBrg}]. The same seed for every
+      club, so they face the same swings. Returns [{club, avg, water, off, sand, rough, left}] in the given order. */
+  function compareTeeClubs({ from, pin, clubs, lieAt, n = 500, seed = 1 }) {
+    const swing = { power: 1, startDeg: 0, curveDeg: 0 }, fromTee = strokesToHoleOut(yardsBetween(from, pin), "tee");
+    return clubs.map(({ club, spec, aimBrg }) => {
+      const gauss = gaussFrom(mulberry32(seed));
+      let sum = 0, water = 0, off = 0, sand = 0, rough = 0, left = 0;
+      for (let i = 0; i < n; i++) {
+        const r = simulateShot({ from, aimBrg, club: spec, swing, lieAt, gauss, pin });
+        let s = 1 + r.penalty;
+        if (r.kind === "off") { s += fromTee; off++; }
+        else if (!r.holed) {
+          const l = r.restLie || { k: "rough" }, y = yardsBetween(r.rest, pin);
+          s += strokesToHoleOut(y, l.k, l.own); left += y;
+          if (r.kind === "water") water++; else if (l.k === "bunker") sand++; else if (l.k === "rough") rough++;
+        }
+        sum += s;
+      }
+      const ok = n - off;
+      return { club, avg: sum / n, water: water / n, off: off / n, sand: sand / n, rough: rough / n, left: ok ? left / ok : null };
+    });
+  }
+
   /* ---------- randomness ---------- */
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -282,6 +377,7 @@
     YD, FT, BAG_ORDER, DEFAULT_BAG, WEDGES, MIN_LEARN, MAX_POWER, CUP_R, GIMME_M, LIE_ROLL,
     learnedBag, aimPoint, pickClub, simLie, nextShotFactor, swingFromGesture, powerCurve, simulateShot,
     decelFor, puttSpeed, rollBall, puttFromSwing, puttScaleFt, holeStrokes,
+    sideOfLine, aimSide, planLeaves, planText, strokesToHoleOut, teeCandidates, compareTeeClubs,
     yardsBetween, bearingOf, dest, lineDistance, frame, mulberry32, gaussFrom, median,
   };
 });

@@ -253,3 +253,100 @@ test("nextShotFactor and holeStrokes", () => {
   assert.strictEqual(S.holeStrokes({ shots: [{ pen: 0 }, { pen: 1 }, {}] }), 4);
   assert.strictEqual(S.holeStrokes(null), 0);
 });
+
+/* ---------- Phase 2: your plan for tomorrow, and which club off the tee ---------- */
+
+test("aimSide: left, centre and right of the hole line, as you look down the hole", () => {
+  const line = [[-74.70, 40.62], [-74.70, 40.624]];               // a hole playing due north
+  const mid = [-74.70, 40.622];
+  assert.strictEqual(S.aimSide(mid, line).side, "centre");
+  assert.strictEqual(S.aimSide(S.dest(mid, 270, 10 * S.YD), line).side, "left");
+  assert.strictEqual(S.aimSide(S.dest(mid, 270, 10 * S.YD), line).words, "at the left half");
+  assert.strictEqual(S.aimSide(S.dest(mid, 90, 10 * S.YD), line).words, "at the right half");
+  assert.strictEqual(S.aimSide(S.dest(mid, 90, 31 * S.YD), line).words, "30 yds right");
+  // A hole playing south: west is now on your right.
+  assert.strictEqual(S.aimSide(S.dest(mid, 270, 10 * S.YD), [...line].reverse()).side, "right");
+});
+
+test("every course: a plan aimed off the hole line reads as that side, and leaves what the club doesn't cover", () => {
+  for (const { id, course } of COURSES) {
+    for (const h of course.holes) {
+      if (h.par < 4) continue;
+      const tee = h.line[0], pin = h.line.at(-1), on = S.aimPoint(tee, h.line, pin, 200), brg = S.bearingOf(tee, on);
+      assert.strictEqual(S.aimSide(on, h.line).side, "centre", `${id} ${h.number}`);
+      // 12 yds square to the line of play, to the left (brg - 90) and to the right (brg + 90).
+      assert.strictEqual(S.aimSide(S.dest(on, brg - 90, 12 * S.YD), h.line).side, "left", `${id} ${h.number}: left`);
+      assert.strictEqual(S.aimSide(S.dest(on, brg + 90, 12 * S.YD), h.line).side, "right", `${id} ${h.number}: right`);
+      const left = S.planLeaves(tee, on, pin, 200);
+      const real = S.yardsBetween(S.dest(tee, brg, 200 * S.YD), pin);       // where 200 yds on that line finishes
+      assert.ok(left % 5 === 0 && Math.abs(left - real) <= 2.5, `${id} ${h.number}: leaves ${left} for ${real}`);
+      const t = S.planText({ club: "5W", aim: S.dest(on, brg - 90, 12 * S.YD), leaves: left }, h.line);
+      assert.strictEqual(t, `Plan: 5W at the left half · leaves ~${left}`, `${id} ${h.number}`);
+    }
+  }
+  assert.strictEqual(S.planText(null, []), "");
+  assert.strictEqual(S.planText({ club: "7i", side: "at the centre", leaves: 0 }), "Plan: 7i at the centre · pin high");
+});
+
+test("strokesToHoleOut: worse farther away, and worse from worse lies", () => {
+  for (const k of ["green", "fairway", "rough", "bunker"]) {
+    let prev = -Infinity;
+    for (let y = 0; y <= 650; y += 5) {
+      const v = S.strokesToHoleOut(y, k);
+      assert.ok(v >= prev, `${k}: ${y} yds ${v} < ${prev}`); prev = v;
+    }
+  }
+  assert.ok(S.strokesToHoleOut(300, "fairway") > S.strokesToHoleOut(150, "fairway"));
+  for (const y of [5, 20, 60, 150, 250, 400]) {
+    const g = S.strokesToHoleOut(y, "green"), f = S.strokesToHoleOut(y, "fairway"), r = S.strokesToHoleOut(y, "rough"), b = S.strokesToHoleOut(y, "bunker");
+    if (y <= 30) assert.ok(g < f, `green beats fairway at ${y}`);
+    assert.ok(f < r && r < b, `${y} yds: fairway ${f}, rough ${r}, bunker ${b}`);
+    assert.strictEqual(S.strokesToHoleOut(y, "tee"), f, "a tee plays like the fairway");
+  }
+  assert.strictEqual(S.strokesToHoleOut(5, "green", false), S.strokesToHoleOut(5, "fairway"), "the wrong green plays like the fairway");
+  // A rough sanity check on the baseline: a bogey golfer takes about 5 on a 400-yd par 4, and 2 putts from 30 ft.
+  assert.ok(Math.abs(S.strokesToHoleOut(400, "tee") - 5) < 0.3);
+  assert.ok(Math.abs(S.strokesToHoleOut(10, "green") - 2) < 0.2);
+});
+
+test("teeCandidates: the driver, your pick, and clubs about 25 and 50 yds shorter", () => {
+  assert.deepStrictEqual(S.teeCandidates(S.DEFAULT_BAG, "Driver"), ["Driver", "3W", "Hybrid"]);
+  assert.deepStrictEqual(S.teeCandidates(S.DEFAULT_BAG, "5W"), ["Driver", "5W", "3W"]);
+  assert.deepStrictEqual(S.teeCandidates(S.DEFAULT_BAG, "PW"), ["Driver", "3W", "Hybrid"], "never a wedge");
+});
+
+test("compareTeeClubs: the same seed gives the same answer, and it lays up short of water the driver reaches", () => {
+  // A 400-yd hole due north, fairway everywhere, water across it from 205 to 260 yds.
+  const from = [-74.70, 40.62], pin = S.dest(from, 0, 400 * S.YD);
+  const north = p => S.yardsBetween(from, [from[0], p[1]]) * Math.sign(p[1] - from[1]);
+  const lie = p => { const y = north(p); return y > 205 && y < 260 ? { k: "water", label: "Water" } : { k: "fairway", label: "Fairway" }; };
+  const clubs = ["Driver", "3W", "Hybrid"].map(c => ({ club: c, spec: S.DEFAULT_BAG[c], aimBrg: 0 }));
+  const a = S.compareTeeClubs({ from, pin, clubs, lieAt: lie, n: 500, seed: 42 });
+  const b = S.compareTeeClubs({ from, pin, clubs, lieAt: lie, n: 500, seed: 42 });
+  assert.deepStrictEqual(a, b, "deterministic with a fixed seed");
+  const by = Object.fromEntries(a.map(r => [r.club, r]));
+  assert.deepStrictEqual(a.map(r => r.club), ["Driver", "3W", "Hybrid"]);
+  assert.ok(by.Driver.water > 0.5, `driver finds the water ${by.Driver.water}`);
+  assert.ok(by.Hybrid.water < 0.05, `hybrid stays short ${by.Hybrid.water}`);
+  assert.ok(by.Hybrid.avg < by.Driver.avg - 0.3, `hybrid ${by.Hybrid.avg} vs driver ${by.Driver.avg}`);
+  const best = a.reduce((x, y) => (y.avg < x.avg ? y : x));
+  assert.strictEqual(best.club, "Hybrid");
+  // With no water the driver is the better club: longer is better on open ground.
+  const open = S.compareTeeClubs({ from, pin, clubs, lieAt: () => ({ k: "fairway", label: "Fairway" }), n: 300, seed: 42 });
+  assert.ok(open[0].avg < open[2].avg, `open hole: driver ${open[0].avg} vs hybrid ${open[2].avg}`);
+});
+
+test("every course: comparing tee clubs on every par 4 and 5 gives sensible averages", () => {
+  for (const { id, course } of COURSES) {
+    const lie = lieFor(course);
+    for (const h of course.holes) {
+      if (h.par < 4) continue;
+      const tee = h.line[0], pin = h.line.at(-1);
+      const clubs = S.teeCandidates(S.DEFAULT_BAG, "Driver").map(c => ({ club: c, spec: S.DEFAULT_BAG[c], aimBrg: S.bearingOf(tee, S.aimPoint(tee, h.line, pin, S.DEFAULT_BAG[c].total)) }));
+      const res = S.compareTeeClubs({ from: tee, pin, clubs, lieAt: lie, n: 40, seed: h.number });
+      for (const r of res) {
+        assert.ok(Number.isFinite(r.avg) && r.avg > h.par - 1 && r.avg < h.par + 3, `${id} ${h.number} ${r.club}: ${r.avg}`);
+      }
+    }
+  }
+});
