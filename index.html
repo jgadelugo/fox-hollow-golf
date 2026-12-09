@@ -29,12 +29,14 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg: #121510; --panel: #1a1e17; --ink: #e7ebe2; --muted: #9aa392; --line: #2c3328;
     --accent: #5fae6f; --accent-ink: #0f140d; --chip: #252b21; --good: #6cc685; --bad: #e07a6f;
     --under: #ff7b6b; --over: #7fa8ea;
   }
 }
 :root[data-theme="dark"] {
+  color-scheme: dark;   /* native controls (dropdowns) draw dark too */
   --bg: #121510; --panel: #1a1e17; --ink: #e7ebe2; --muted: #9aa392; --line: #2c3328;
   --accent: #5fae6f; --accent-ink: #0f140d; --chip: #252b21; --good: #6cc685; --bad: #e07a6f;
   --under: #ff7b6b; --over: #7fa8ea;
@@ -177,6 +179,22 @@ select, input[type="text"], input[type="date"] {
 .lie-water { background: #cfe2f7; color: #1c4a7d; border-color: #a9c9ee; }
 .lie-rough { background: #e3e8dc; color: #45503d; }
 .lie-off { background: #f6d5d1; color: #7a231a; border-color: #eab3ac; }
+/* Dark mode: the light chips above have dark text, so each gets a dark tint with light text (4.5:1 or better).
+   #sim .lie and #play .lie only set size, so they no longer fight these. Same two selectors as the dark palette. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lie-fairway { background: #213a1f; color: #bfe6b3; border-color: #35562f; }
+  :root:not([data-theme="light"]) .lie-green { background: #1c4a1a; color: #c8f2bd; border-color: #2f6b2b; }
+  :root:not([data-theme="light"]) .lie-bunker { background: #4a3d17; color: #f0dca0; border-color: #6b5a26; }
+  :root:not([data-theme="light"]) .lie-water { background: #1b3552; color: #bcd8f7; border-color: #2c527d; }
+  :root:not([data-theme="light"]) .lie-rough { background: #2d3328; color: #cdd5c4; }
+  :root:not([data-theme="light"]) .lie-off { background: #502220; color: #f6c4be; border-color: #7a3a35; }
+}
+:root[data-theme="dark"] .lie-fairway { background: #213a1f; color: #bfe6b3; border-color: #35562f; }
+:root[data-theme="dark"] .lie-green { background: #1c4a1a; color: #c8f2bd; border-color: #2f6b2b; }
+:root[data-theme="dark"] .lie-bunker { background: #4a3d17; color: #f0dca0; border-color: #6b5a26; }
+:root[data-theme="dark"] .lie-water { background: #1b3552; color: #bcd8f7; border-color: #2c527d; }
+:root[data-theme="dark"] .lie-rough { background: #2d3328; color: #cdd5c4; }
+:root[data-theme="dark"] .lie-off { background: #502220; color: #f6c4be; border-color: #7a3a35; }
 .empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
 .btnrow { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .putts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
@@ -226,7 +244,7 @@ select, input[type="text"], input[type="date"] {
 .gread small { color: var(--muted); font-size: 12px; }
 .gread .caddy { font-size: 15px; background: var(--panel); border-radius: 8px; padding: 8px 10px; border-left: 4px solid var(--shot); }
 .gread .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.gread .seg button small { color: inherit; opacity: .7; font-size: 12px; }
+.gread .seg button small { color: inherit; opacity: .85; font-size: 12px; }
 .gread button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .mk-ball.temp { background: #fff; }
 .ramp { display: inline-block; width: 64px; height: 8px; border-radius: 4px; vertical-align: middle; margin: 0 4px;

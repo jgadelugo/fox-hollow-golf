@@ -48,7 +48,7 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
 #sim .sim-plan span { color: var(--muted); font-size: 13px; }
 #sim .sc .sim-pl { font-size: 11px; font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: clip; white-space: nowrap; }
 #sim .sim-read { flex: 1 1 100%; background: var(--chip); border-left: 4px solid var(--shot); border-radius: 8px; padding: 6px 10px; font-size: 14px; font-weight: 600; }
-#sim .lie { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line); white-space: nowrap; }
+#sim .lie { font-size: 12px; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }   /* colours: the .lie-* rules in index.html */
 
 #sim .sim-bag { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: 640px; width: 100%; margin: 0 auto; min-height: 50px; }
 #sim .sim-bag::-webkit-scrollbar { display: none; }
@@ -82,7 +82,11 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
 #sim .sim-cardin p { margin: 0; }
 #sim .sim-k { color: var(--muted); font-size: 13px; }
 #sim .sim-big { font-size: 56px; font-weight: 800; line-height: 1; }
-#sim .sim-name { font-size: 20px; font-weight: 700; color: var(--accent); }
+#sim .sim-name { font-size: 20px; font-weight: 700; color: var(--ink); }
+/* Colour by result, calm: green only for under par, plain for par, muted for a bogey, soft red for double or worse. */
+#sim .sim-name.under { color: var(--good); }
+#sim .sim-name.over { color: var(--muted); }
+#sim .sim-name.dbl { color: var(--bad); }
 #sim .sim-cardin button { min-height: 48px; font-size: 16px; font-weight: 600; }
 #sim .sim-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 

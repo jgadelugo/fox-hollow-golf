@@ -99,13 +99,14 @@ npx playwright install webkit    # once: the WebKit browser
 npm run test:layout
 ```
 
-It opens the app in WebKit as an iPhone SE, 15, 15 Pro Max and 15 turned sideways. It walks each one through the states a round goes through: play screen, mid-round map, ⋯ menu open, all holes, green view, a long round name, practice round and a swing in it (the golfer must stay by the ball), the other courses, and the group page. On each it measures three things:
+It opens the app in WebKit as an iPhone SE, 15, 15 Pro Max and 15 turned sideways. It walks each one through the states a round goes through: play screen, mid-round map, ⋯ menu open, all holes, green view, a long round name, practice round and a swing in it (the golfer must stay by the ball), the other courses, and the group page. Then it runs every state again with the phone set to dark mode (on the iPhone 15; `--dark-all` for every phone). On each it measures four things:
 
 - the page is no wider than the screen;
 - nothing runs off screen or is cut off;
-- no text field or dropdown has text under 16px (iPhone Safari zooms in when you tap one).
+- no text field or dropdown has text under 16px (iPhone Safari zooms in when you tap one);
+- text is readable: WCAG AA contrast against what is behind it, 4.5:1 (3:1 for large text, 24px and up or 18.66px and up in bold). Left out: disabled controls (allowed to be dim), anything over the map (inside it, or a see-through overlay on it, where the colour behind is the map), text on background images, and svg/canvas.
 
-Failures name the element, screenshots go to `tests/layout-shots/`, and the run exits non-zero on any failure. `--only=<name>` runs some states; `--chromium` adds Chrome's engine to compare (first `npx playwright install chromium`).
+Failures name the element (a contrast failure reads like `span.lie.lie-green "Tee" text contrast 1.9:1 (needs 4.5:1)`). The dark pass takes about 15 extra seconds; the whole check runs in about 85 seconds. Screenshots go to `tests/layout-shots/`, and the run exits non-zero on any failure. `--only=<name>` runs some states; `--chromium` adds Chrome's engine to compare (first `npx playwright install chromium`).
 
 It is still not a real iPhone. On the phone, open the app with `?debug=1` (also `group/?debug=1`) and a bar at the bottom shows the screen and page widths, zoom and sideways pan. It outlines in red anything that doesn't fit, using the same rules as the check (`layout-debug.js`), so a screenshot of it shows what broke. Tap the bar to hide it for a few seconds.
 

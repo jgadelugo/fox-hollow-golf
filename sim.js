@@ -456,7 +456,7 @@
       cardEl.innerHTML = `<div class="sim-cardin">
         <p class="sim-k">Hole ${n} · Par ${HOLES[n].par}</p>
         <p class="sim-big">${d.pickedUp ? "Picked up" : s}</p>
-        <p class="sim-name">${d.pickedUp ? s + " strokes" : esc(scoreName(s, HOLES[n].par))}</p>
+        <p class="sim-name ${d.pickedUp ? "over" : s < HOLES[n].par ? "under" : s === HOLES[n].par ? "par" : s - HOLES[n].par >= 2 ? "dbl" : "over"}">${d.pickedUp ? s + " strokes" : esc(scoreName(s, HOLES[n].par))}</p>
         <p class="sim-k">${putts} putt${putts === 1 ? "" : "s"}${pen ? " · " + pen + " penalt" + (pen === 1 ? "y" : "ies") : ""}</p>
         <button data-a="${n < NH ? "nexthole" : "round"}" class="primary">${n < NH ? "Next: Hole " + (n + 1) + " ›" : "Round summary"}</button>
         ${teeShot() ? `<div class="sim-plan">${planBtn()}<span>${esc(teeShot().club)} off the tee${planFor(n) && !samePlan(planFor(n), teeShot()) ? " · replaces " + esc(SL.planText(planFor(n), HOLES[n].line).replace(/^Plan: /, "")) : ""}</span></div>` : ""}

@@ -2,12 +2,15 @@
 
    Opens the app in WebKit (Safari's engine; every iPhone browser runs on it) set up as real iPhones, walks it
    through the screens a round actually goes through, and MEASURES each one rather than eyeballing it: page
-   wider than the screen, anything running off screen, text fields and dropdowns under 16px. The rules live in
+   wider than the screen, anything running off screen, text fields and dropdowns under 16px, text too faint to read
+   (WCAG AA contrast). Every state runs in light mode on all phones, then again in dark mode (the phone set to a
+   dark appearance) on the phones named in DARK_PHONES. The rules live in
    layout-debug.js, the same file the phone uses with ?debug=1, so the check and the phone never disagree.
 
    Writes a screenshot of every state to tests/layout-shots/ and exits non-zero on any failure.
    Options: --chromium  also run Chrome's engine, to compare (first: npx playwright install chromium)
             --only=<text>  run only states whose name contains <text>
+            --dark-all     run the dark pass on every phone, not just DARK_PHONES
    Not a real iPhone: WebKit on Windows/Linux draws form controls differently from iOS. A pass here is
    strong evidence, not proof; the last word is the phone (open the app with ?debug=1, see README). */
 const http = require("http");
@@ -21,6 +24,7 @@ const args = process.argv.slice(2);
 const ONLY = (args.find(a => a.startsWith("--only=")) || "").slice(7);
 const ENGINES = [["webkit", webkit]].concat(args.includes("--chromium") ? [["chromium", chromium]] : []);
 const PHONES = ["iPhone SE", "iPhone 15", "iPhone 15 Pro Max", "iPhone 15 landscape"];
+const DARK_PHONES = args.includes("--dark-all") ? PHONES : ["iPhone 15"];   // dark mode changes colours, not layout, so one phone covers it
 
 /* ---------- a tiny static server, so the check needs nothing else running ---------- */
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
@@ -137,15 +141,15 @@ async function measure(page) {
   let failed = 0, ran = 0;
   for (const [engineName, engine] of ENGINES) {
     const browser = await engine.launch();
-    for (const phone of PHONES) {
-      const dev = { ...devices[phone], deviceScaleFactor: 1 };   // 1: screenshots for checking, not for show
+    for (const [phone, scheme] of PHONES.map(p => [p, "light"]).concat(DARK_PHONES.map(p => [p, "dark"]))) {
+      const dev = { ...devices[phone], deviceScaleFactor: 1, colorScheme: scheme };   // 1: screenshots for checking, not for show
       if (engineName === "chromium") delete dev.defaultBrowserType;
       for (const st of STATES) {
         const ctx = await phoneContext(browser, dev);
         const page = await ctx.newPage();
         const errors = [];
         page.on("pageerror", e => errors.push(e.message));
-        const tag = `${engineName} · ${phone} · ${st.name}`;
+        const tag = `${engineName} · ${phone}${scheme === "dark" ? " · dark" : ""} · ${st.name}`;
         let res, extra = [];
         try {
           await page.goto(base + st.url, { waitUntil: "domcontentloaded" });
@@ -155,7 +159,7 @@ async function measure(page) {
           res = await measure(page);
           const want = dev.viewport.width;
           if (Math.abs(res.vw - want) > 2) res.problems.unshift(`check setup: page saw a ${res.vw}px screen, wanted ${want}px; results don't describe this phone`);
-          await page.screenshot({ path: path.join(SHOTS, `${engineName}-${phone.replace(/\s+/g, "-")}-${st.name}.png`) });
+          await page.screenshot({ path: path.join(SHOTS, `${engineName}-${phone.replace(/\s+/g, "-")}${scheme === "dark" ? "-dark" : ""}-${st.name}.png`) });
         } catch (e) {
           res = { problems: ["could not run: " + e.message.split("\n")[0]] };
         }
