@@ -257,6 +257,50 @@ async function holeCardCheck(page) {
   for (const a of ["nexthole", "replay", "close"]) if (!await page.locator(`#simCard [data-a="${a}"], #simCard [data-a="round"]`).count()) probs.push("the hole card lacks its " + a + " button");
   return probs;
 }
+/** A calmer green, practice round only: with the ball on the green, earlier shots' lines fade; the slope arrows are thinned;
+    a caddy read hides the contours. Leaving the sim must put the play screen's green layers back exactly as they were,
+    so they are compared with a play-screen page loaded beside it that never opened the sim. */
+async function greenCalmCheck(page) {
+  const probs = [];
+  const layers = () => ({
+    vis: map.getLayoutProperty("green-contours", "visibility") || "visible", op: map.getPaintProperty("green-contours", "line-opacity"),
+    f: JSON.stringify([map.getFilter("green-contours"), map.getFilter("green-arrows"), map.getFilter("green-arrows-casing")]),
+    aw: map.getPaintProperty("green-arrows", "line-width") });
+  const arrows = () => map.queryRenderedFeatures({ layers: ["green-arrows"] }).length;
+  const url = page.url().replace(/\?.*$/, "");
+  const ref = await page.context().newPage();
+  await ref.goto(url, { waitUntil: "domcontentloaded" }); await ready(ref);
+  const orig = await ref.evaluate(layers);
+  await ref.close();
+  await page.evaluate(() => {
+    const line = HOLES[1].line, a = line[0], b = line[line.length - 1];
+    const at = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const shots = [{ club: "Driver", from: a, to: at(0.55), k: "fairway", lie: "Fairway", own: true, pen: 0, aim: at(0.5), total: 230 },
+      { club: "7i", from: at(0.55), to: at(0.97), k: "green", lie: "Green", own: true, pen: 0 }];
+    localStorage.setItem(`golf.${COURSE_ID}.sim.v1`, JSON.stringify({ cur: "t", rounds: [{ id: "t", date: "2026-01-01", hole: 1, holes: { 1: { shots, done: false } } }] }));
+  });
+  page.leaving = true;
+  await page.reload({ waitUntil: "domcontentloaded" }); await ready(page);
+  page.leaving = false;
+  await page.waitForSelector("#simPad", { timeout: 15000 }); await page.waitForTimeout(2500);
+  const past = () => map.getPaintProperty("sim-past", "line-opacity");
+  const full = await page.evaluate(() => map.querySourceFeatures("green-lines", { filter: ["==", ["get", "k"], "arrow"] }).length);
+  const shown = await page.evaluate(arrows);
+  if (!(await page.evaluate(past) <= 0.25)) probs.push("earlier shots' lines are not faded on the green");
+  if (!(await page.evaluate(() => map.getFilter("green-arrows").length > 2))) probs.push("the slope arrows are not thinned in the practice round");
+  if (full && shown > full * 0.7) probs.push(`too many slope arrows on the practice green (${shown} of ${full})`);
+  if ((await page.evaluate(layers)).vis !== "visible") probs.push("the contours are hidden before any read");
+  await page.click("[data-a=read]"); await page.waitForTimeout(1500);
+  if ((await page.evaluate(layers)).vis !== "none") probs.push("the contours stay on while a caddy read is shown");
+  await page.evaluate(() => Sim.onMapTap([HOLES[1].line[HOLES[1].line.length - 1][0] + 0.00001, HOLES[1].line[HOLES[1].line.length - 1][1]]));   // a new target drops the read
+  await page.waitForTimeout(600);
+  if ((await page.evaluate(layers)).vis !== "visible") probs.push("the contours did not come back when the read went");
+  await page.click("[data-a=read]"); await page.waitForTimeout(1500);
+  await page.evaluate(() => Sim.close()); await page.waitForTimeout(800);
+  const back = await page.evaluate(layers);
+  for (const k of Object.keys(orig)) if (back[k] !== orig[k]) probs.push(`after leaving the practice round the play screen's green layers differ (${k}: ${orig[k]} before, ${back[k]} after)`);
+  return probs;
+}
 const STATES = [
   { name: "play-fresh", url: "", run: async () => {} },
   { name: "play-midround", url: "", run: midRound },
@@ -277,6 +321,7 @@ const STATES = [
   { name: "practice-shot-result", url: "?sim=1", run: resultCheck },
   { name: "practice-tap-far", url: "?sim=1", run: tapFarCheck },
   { name: "practice-hole-card", url: "?sim=1", run: holeCardCheck },
+  { name: "practice-green-calm", url: "?sim=1", run: greenCalmCheck },
 ].filter(s => !ONLY || s.name.includes(ONLY));
 
 /* WebKit on Windows divides the window by the display scaling (125% turns a 393px iPhone into 314px), and in

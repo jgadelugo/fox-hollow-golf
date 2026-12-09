@@ -898,15 +898,16 @@ function greenInfo(n) {
   features.push({ type: "Feature", properties: { k: "contour" }, geometry: { type: "MultiLineString", coordinates: segs } });
   // Downhill arrows on a 3.5 m grid; longer = steeper.
   const gap = 3.5, b0 = gp.bb;
-  for (let y = b0[1] + gap / 2 / KY; y < b0[3]; y += gap / KY) for (let x = b0[0] + gap / 2 / KX; x < b0[2]; x += gap / KX) {
+  let gj = -1;
+  for (let y = b0[1] + gap / 2 / KY; y < b0[3]; y += gap / KY) { gj++; let gi = -1; for (let x = b0[0] + gap / 2 / KX; x < b0[2]; x += gap / KX) { gi++;
     const p = [x, y]; if (!inside(p)) continue;
     const gr = gradAt(g, p), sl = Math.hypot(gr[0], gr[1]); if (sl < 0.004) continue;
     const ux = -gr[0] / sl, uy = -gr[1] / sl, len = Math.min(2.2, 0.7 + sl * 40);
     const tail = offset(p, -ux * len / 2, -uy * len / 2), tip = offset(p, ux * len / 2, uy * len / 2);
     const head = ang => { const c = Math.cos(ang), s = Math.sin(ang); return offset(tip, -(ux * c - uy * s) * 0.55, -(ux * s + uy * c) * 0.55); };
-    features.push({ type: "Feature", properties: { k: "arrow" },
+    features.push({ type: "Feature", properties: { k: "arrow", gi, gj },
       geometry: { type: "MultiLineString", coordinates: [[tail, tip], [head(0.5), tip, head(-0.5)]] } });
-  }
+  } }
   return (greenCache[n] = { g, heat, lines: { type: "FeatureCollection", features }, lo, hi, plane, stepIn });
 }
 
