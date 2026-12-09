@@ -89,6 +89,31 @@
   /** The wind against the line you are about to hit, e.g. {head, cross, ...}, or null. */
   const windNow = (c = club) => { const w = holeWind(); return w ? SL.windEffect({ ...w, gust: null, brg: shotBrg(), club: c || "7i", carry: toPinYds() }) : null; };
 
+  /** The caddy's line for this shot: "Into 15, off the right: plays 168, take 5i, aim 12 yds right". */
+  function windLine() {
+    const w = holeWind(); if (!w || !club || club === "Putter" || H().done || onGreen()) return "";
+    const eff = {}; SL.BAG_ORDER.forEach(c => { eff[c] = { total: clubYds(c) }; });
+    const toP = toPinYds(), take = SL.pickClub(eff, toP, curLie().k === "tee", HOLES[n].par), sp = bag()[take];
+    const steady = { ...w, gust: null };
+    const we = SL.windEffect({ ...steady, brg: shotBrg(), club: take, carry: clubYds(take) * sp.cf });
+    return SL.caddyWindLine({ wind: steady, from: ballPos(), aim: aim || pin(), yds: toP, take, drift: windAimed() ? 0 : we.drift });
+  }
+  /** Wind aim: move the target upwind so the drift brings the ball back onto it (twice over, as the line moves a little). */
+  let windAimAt = null;
+  function windAim() {
+    const w = holeWind(); if (!w || !club || club === "Putter" || !aim) return;
+    const b = ballPos(), base = aim, sp = bag()[club], steady = { ...w, gust: null };
+    let a = base;
+    for (let i = 0; i < 2; i++) {
+      const brg = bearing(b, a), we = SL.windEffect({ ...steady, brg, club, carry: clubYds(club) * sp.cf });
+      a = SL.dest(base, bearing(b, base) + 90, -we.drift * SL.YD);
+    }
+    const moved = Math.round(SL.yardsBetween(base, a));
+    aim = a; aimSet = true; read = null; windAimAt = a; paint(); camera(true);
+    toast(moved >= 1 ? `Target moved ${moved} yds into the wind, to allow for it` : "The wind doesn't move this shot");
+  }
+  const windAimed = () => !!(windAimAt && aim && aim[0] === windAimAt[0] && aim[1] === windAimAt[1]);
+
   /* ---------- your plan for tomorrow ---------- */
   function plans() { const s = lsGet(PLAN_KEY, null); return s && s.holes && typeof s.holes === "object" ? s : { holes: {} }; }
   const planFor = k => plans().holes[k] || null;
@@ -100,7 +125,7 @@
     const all = plans(), from = s.from, total = s.total || bag()[s.club].total;
     const side = SL.aimSide(s.aim, HOLES[n].line);
     all.holes[n] = { club: s.club, aim: s.aim, from, total, side: side.words, leaves: SL.planLeaves(from, s.aim, pin(), total),
-      bag: bagMode, date: today() };
+      bag: bagMode, date: today(), wind: s.wind || null };
     lsSet(PLAN_KEY, all);
     toast(`Hole ${n} plan saved: ${SL.planText(all.holes[n], HOLES[n].line).replace(/^Plan: /, "")}. It shows on the play screen's Tee mode.`);
     paint();
@@ -363,6 +388,11 @@
     }
     if (d.shots.length && !busy) info += `<button data-a="mull" class="sim-sm" title="Take the last shot back">↶ Mulligan</button>`;
     if (d.shots.length === 1 && !d.done && !busy && teeShot()) info += planBtn();
+    const wl = windLine();
+    if (wl) {
+      const dr = SL.windEffect({ ...holeWind(), gust: null, brg: shotBrg(), club, carry: clubYds(club) * bag()[club].cf }).drift;
+      info += `<span class="sim-wl"><span>${esc(wl)}</span>${Math.abs(dr) >= 3 && !d.done ? (windAimed() ? `<button class="sim-sm sim-saved" disabled>✓ wind aim</button>` : `<button data-a="windaim" class="sim-sm" title="Move the target to allow for the wind">Wind aim</button>`) : ""}</span>`;
+    }
     info += cmpHTML();
     infoEl.innerHTML = info;
     // The bag, or the putter and green speed on the green.
@@ -723,6 +753,7 @@
       case "wind": card = card === "wind" ? null : "wind"; renderCard(true); break;
       case "windmode": ws.mode = t.dataset.v; windChanged(); renderCard(true); if (ws.mode === "forecast" && !ws.forecasts[ws.date]) getForecast(); break;
       case "getfc": getForecast(); break;
+      case "windaim": windAim(); break;
       case "round": card = "round"; renderCard(); break;
       case "close": card = null; renderCard(); break;
       case "replay": rnd.holes[n] = { shots: [], done: false }; save(); card = null; setup(); paint(); camera(true); toast(`Hole ${n} again, from the tee`); break;

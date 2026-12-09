@@ -117,3 +117,6 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
 #sim .sim-wsum { text-align: left; line-height: 1.35; }
 #sim .sim-wnote { color: var(--muted); font-size: 12px; line-height: 1.35; margin: 0; }
 #sim .sim-wnote.warn { color: var(--pen); font-weight: 600; }
+/* The caddy's wind line, with the Wind aim button beside it. */
+#sim .sim-wl { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--chip); border-left: 4px solid var(--accent); border-radius: 8px; padding: 4px 6px 4px 10px; font-size: 14px; font-weight: 600; }
+#sim .sim-wl > span { flex: 1 1 auto; min-width: 0; line-height: 1.3; }
