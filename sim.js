@@ -9,6 +9,7 @@
   const SL = window.SimLogic;
   if (!SL) return;
   const KEY = "golf." + COURSE_ID + ".sim.v1";
+  const WIND_KEY = "golf." + COURSE_ID + ".wind.v1";   // {mode, manual, expo, date, tee, forecasts}: also read by the play screen
   const PLAN_KEY = "golf." + COURSE_ID + ".plan.v1";   // {holes: {n: plan}}: read by the play screen's Tee mode
   const CMP_N = 500;                         // tee shots per club for "Which club?"
   const BAG_KEY = "golf.sim.bag";            // "learned" or "default", the same on every course
@@ -30,9 +31,10 @@
   let trace = null;                          // {flight, roll, upto}: the shot being drawn
   let read = null;                           // {n, from, c}: the caddy read on show
   let card = null;                           // "hole" or "round": the card over the map
+  let ws = null;                             // the wind: see loadWind()
   let cmp = null;                            // {key, res, todo}: the "Which club?" comparison on show
   let fromPlan = false;                      // the tee club and target came from your saved plan
-  let root, topEl, infoEl, bagEl, padEl, meterEl, padTxt, cardEl;
+  let root, topEl, windEl, infoEl, bagEl, padEl, meterEl, padTxt, cardEl;
   let simMarkers = [], golferM = null, ballM = null, aimM = null, aimLbl = null;
   let g = null;                              // the swing in progress
 
@@ -61,6 +63,32 @@
   const onGreen = () => { const l = curLie(); return l.k === "green" && l.own !== false && !H().done; };
   const toPinYds = () => Math.round(yards(ballPos(), pin()));
 
+  /* ---------- the wind ---------- */
+  // mode: "off" | "manual" | "forecast". manual: {mph, from, gust}: what you typed (the 10 m wind, as a forecast says it).
+  // expo: the share of that you play in (trees and hills: 0.75). forecasts: {date: {fetched, hours}}, kept for offline use.
+  function loadWind() {
+    const s = lsGet(WIND_KEY, null) || {};
+    return { mode: ["off", "manual", "forecast"].includes(s.mode) ? s.mode : "off", manual: s.manual || { mph: 10, from: 270, gust: null },
+      expo: s.expo > 0 ? s.expo : SL.EXPOSURE, date: s.date || today(), tee: s.tee || "08:00", forecasts: s.forecasts || {}, fetchedAt: s.fetchedAt || null };
+  }
+  function saveWind() {
+    // Forecasts for days gone by are no use: keep today and later.
+    Object.keys(ws.forecasts).forEach(d => { if (d < today()) delete ws.forecasts[d]; });
+    lsSet(WIND_KEY, ws);
+  }
+  const holeWind = (k = n) => SL.windForHole(ws, k);
+  const sayFrom = deg => "from the " + SL.compassShort(deg);
+  /** The line the ball is hit along: toward your target, or the pin before you have one. */
+  const shotBrg = () => bearing(ballPos(), aim || pin());
+  /** The calm-air carry-and-roll share of a club that this wind leaves it (1 with no wind, and always 1 for the putter). */
+  function windMul(c) {
+    const w = holeWind(); if (!w || c === "Putter") return 1;
+    const sp = bag()[c]; if (!sp) return 1;
+    return SL.windTotalMul(SL.windEffect({ ...w, gust: null, brg: shotBrg(), club: c, carry: sp.total * sp.cf }), sp.cf);
+  }
+  /** The wind against the line you are about to hit, e.g. {head, cross, ...}, or null. */
+  const windNow = (c = club) => { const w = holeWind(); return w ? SL.windEffect({ ...w, gust: null, brg: shotBrg(), club: c || "7i", carry: toPinYds() }) : null; };
+
   /* ---------- your plan for tomorrow ---------- */
   function plans() { const s = lsGet(PLAN_KEY, null); return s && s.holes && typeof s.holes === "object" ? s : { holes: {} }; }
   const planFor = k => plans().holes[k] || null;
@@ -79,20 +107,20 @@
   }
 
   /* ---------- which club off the tee? ---------- */
-  const cmpKey = () => [n, bagMode, aimSet && aim ? aim.map(v => v.toFixed(6)).join(",") : "line"].join("|");
+  const cmpKey = () => [n, bagMode, JSON.stringify(holeWind()), aimSet && aim ? aim.map(v => v.toFixed(6)).join(",") : "line"].join("|");
   const canCompare = () => !H().done && !H().shots.length && HOLES[n].par >= 4 && !busy;
   function compare() {
     const b = ballPos(), p = pin(), bg = bag(), key = cmpKey();
     const clubs = SL.teeCandidates(bg, club).map(c => ({
       club: c, spec: bg[c],
-      aimBrg: aimSet && aim ? bearing(b, aim) : bearing(b, SL.aimPoint(b, HOLES[n].line, p, bg[c].total)),
+      aimBrg: aimSet && aim ? bearing(b, aim) : bearing(b, SL.aimPoint(b, HOLES[n].line, p, clubYds(c))),
     }));
     cmp = { key, res: [], todo: clubs.map(c => c.club) };
     paint(); camera(true);                     // draw first (the clubs, waiting), then compute
     const next = i => {
       if (!cmp || cmp.key !== key || !on) return;
       if (i >= clubs.length) { cmp.todo = []; paint(); camera(true); return; }   // the panel grew: keep the hole in view
-      const r = SL.compareTeeClubs({ from: b, pin: p, clubs: [clubs[i]], lieAt: simLieAt, n: CMP_N, seed: 1000 + n })[0];
+      const r = SL.compareTeeClubs({ from: b, pin: p, clubs: [clubs[i]], lieAt: simLieAt, n: CMP_N, seed: 1000 + n, wind: holeWind() })[0];
       cmp.res.push(r); cmp.todo = cmp.todo.slice(1);
       paint();
       setTimeout(() => next(i + 1), 20);
@@ -136,11 +164,12 @@
   }
   const learnedCount = () => { bag(); return SL.BAG_ORDER.filter(c => bagCache.learned[c].learned).length; };
   const factor = () => SL.nextShotFactor(curLie().k, club, toPinYds());
-  const clubYds = c => Math.round(bag()[c].total * SL.nextShotFactor(curLie().k, c, toPinYds()).dist);
+  // What a club goes from here: the lie and the wind are both in it.
+  const clubYds = c => Math.round(bag()[c].total * SL.nextShotFactor(curLie().k, c, toPinYds()).dist * windMul(c));
 
   /* ---------- a new position: pick a club and an aim ---------- */
   function setup() {
-    read = null; aimSet = false;
+    read = null; aimSet = false; aim = null;
     if (H().done) { club = null; aim = null; return; }
     if (onGreen()) { club = "Putter"; aim = pin(); return; }
     const onTee = curLie().k === "tee", pl = onTee ? planFor(n) : null;
@@ -151,7 +180,12 @@
     club = SL.pickClub(eff, toPinYds(), onTee, HOLES[n].par);
     aimFor(club);
   }
-  function aimFor(c) { aim = SL.aimPoint(ballPos(), HOLES[n].line, pin(), clubYds(c)); }
+  function aimFor(c) {
+    // The wind depends on the line, and the line on the distance: aim once with the calm distance, then again with the wind on it.
+    const b = ballPos(), calm = bag()[c].total * SL.nextShotFactor(curLie().k, c, toPinYds()).dist;
+    aim = SL.aimPoint(b, HOLES[n].line, pin(), calm);
+    if (holeWind()) aim = SL.aimPoint(b, HOLES[n].line, pin(), clubYds(c));
+  }
 
   /* ---------- map: layers, markers, camera ---------- */
   function ensureLayers() {
@@ -273,6 +307,7 @@
     root.id = "sim";
     root.innerHTML = `
       <div class="sim-top" id="simTop"></div>
+      <button class="sim-wind" id="simWind" data-a="wind" aria-label="Wind"></button>
       <div class="sim-bot" id="simBot">
         <div class="sim-info" id="simInfo"></div>
         <div class="sim-bag" id="simBag" role="group" aria-label="Clubs"></div>
@@ -283,7 +318,7 @@
       </div>
       <div class="sim-card" id="simCard" hidden></div>`;
     document.querySelector(".mapwrap").appendChild(root);
-    topEl = root.querySelector("#simTop"); infoEl = root.querySelector("#simInfo"); bagEl = root.querySelector("#simBag");
+    topEl = root.querySelector("#simTop"); windEl = root.querySelector("#simWind"); infoEl = root.querySelector("#simInfo"); bagEl = root.querySelector("#simBag");
     padEl = root.querySelector("#simPad"); meterEl = padEl.querySelector(".sim-meter i"); padTxt = padEl.querySelector(".sim-padtxt");
     cardEl = root.querySelector("#simCard");
     root.addEventListener("click", onClick);
@@ -291,6 +326,8 @@
     padEl.addEventListener("pointermove", padMove);
     padEl.addEventListener("pointerup", padUp);
     padEl.addEventListener("pointercancel", () => { g = null; padIdle(); });
+    cardEl.addEventListener("input", onWindInput); cardEl.addEventListener("change", onWindInput);
+    map.on("rotate", () => { if (on) turnArrow(); });
   }
 
   function scoreSoFar() {
@@ -344,6 +381,7 @@
       const sel = bagEl.querySelector(".on");
       if (sel) sel.scrollIntoView({ block: "nearest", inline: "center" });
     }
+    paintWind();
     padEl.classList.toggle("off", !!d.done || busy);
     if (!g) padIdle();
     layout();
@@ -372,9 +410,10 @@
     map.resize();
   }
 
-  function renderCard() {
+  function renderCard(force) {
     if (!card) { cardEl.hidden = true; return; }
     cardEl.hidden = false;
+    if (card === "wind") { if (force || !cardEl.querySelector("[data-windform]")) cardEl.innerHTML = windCard(); return; }   // keep what you are typing
     if (card === "hole") {
       const d = H(), s = SL.holeStrokes(d), putts = d.shots.filter(x => x.club === "Putter").length, pen = d.shots.reduce((a, x) => a + (x.pen || 0), 0);
       cardEl.innerHTML = `<div class="sim-cardin">
@@ -408,6 +447,78 @@
     }
   }
 
+  /* ---------- the wind on screen ---------- */
+  const MPH_MAX = 60;
+  /** The wind against the way the map is turned (up is toward the green): "into, from the right". */
+  function relWords(w) {
+    const e = SL.windEffect({ ...w, gust: null, brg: map.getBearing(), club: "7i" }), out = [];
+    const h = Math.round(Math.abs(e.head)), c = Math.round(Math.abs(e.cross));
+    if (h >= 2) out.push(e.head > 0 ? "into" : "down");
+    if (c >= 2) out.push(`from the ${e.cross > 0 ? "right" : "left"}`);
+    return out.join(", ") || "light";
+  }
+  // The arrow points where the wind blows to, on the screen: its compass direction less the way the map is turned.
+  function turnArrow() {
+    const a = windEl && windEl.querySelector(".sw-arrow"), w = on && holeWind();
+    if (a && w) a.style.transform = `rotate(${Math.round(w.from + 180 - map.getBearing())}deg)`;
+  }
+  function paintWind() {
+    const w = holeWind();
+    windEl.classList.toggle("calm", !w);
+    if (!w) {
+      windEl.innerHTML = `<span class="sw-t"><b>Wind</b></span><span class="sw-s">${ws.mode === "forecast" ? "no forecast yet" : ws.mode === "manual" ? "calm" : "off · tap to set"}</span>`;
+      return;
+    }
+    windEl.innerHTML = `<svg class="sw-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L19 17 L12 13.5 L5 17 Z" fill="currentColor"/></svg>
+      <span class="sw-t"><b>${Math.round(w.mph)} mph</b>${w.gust ? " · gusts " + Math.round(w.gust) : ""}</span><span class="sw-s">${sayFrom(w.from)} · ${relWords(w)}</span>`;
+    turnArrow();
+  }
+  const POINTS = Array.from({ length: 16 }, (_, i) => i * 22.5);
+  function windCard() {
+    const m = ws.manual, pct = Math.round(ws.expo * 100), nearest = (Math.round(m.from / 22.5) % 16) * 22.5;
+    const mode = (v, t) => `<button data-a="windmode" data-v="${v}" class="${ws.mode === v ? "on" : ""}" aria-pressed="${ws.mode === v}">${t}</button>`;
+    return `<div class="sim-cardin" data-windform="1">
+      <p class="sim-k">Wind · ${esc(COURSE.name)}</p>
+      <div class="sim-seg">${mode("off", "Calm")}${mode("manual", "Typed in")}${mode("forecast", "Forecast")}</div>
+      <div class="sim-wf" ${ws.mode === "manual" ? "" : "hidden"} data-sec="manual">
+        <label>Speed <input type="number" inputmode="decimal" min="0" max="${MPH_MAX}" step="1" data-w="mph" value="${m.mph}"> mph</label>
+        <label>Blowing from <select data-w="from">${POINTS.map(d => `<option value="${d}"${d === nearest ? " selected" : ""}>${SL.compassShort(d)} · ${SL.compassName(d)}</option>`).join("")}</select></label>
+        <label>Gusts <input type="number" inputmode="decimal" min="0" max="${MPH_MAX}" step="1" data-w="gust" value="${m.gust || ""}" placeholder="none"> mph</label>
+      </div>
+      <div class="sim-wf" ${ws.mode === "forecast" ? "" : "hidden"} data-sec="forecast">${forecastForm()}</div>
+      <div class="sim-wf" ${ws.mode === "off" ? "hidden" : ""} data-sec="expo">
+        <label>You play in <select data-w="expo">${[100, 90, 75, 60, 50].map(v => `<option value="${v}"${v === pct ? " selected" : ""}>${v}%</option>`).join("")}${[100, 90, 75, 60, 50].includes(pct) ? "" : `<option value="${pct}" selected>${pct}%</option>`}</select> of the wind</label>
+      </div>
+      <p class="sim-k sim-wsum" id="simWsum">${windSummary()}</p>
+      <div class="sim-row"><button data-a="close" class="primary">Done</button></div></div>`;
+  }
+  function forecastForm() { return ""; }                 // step 2
+  function windSummary() {
+    const w = holeWind();
+    if (ws.mode === "off") return "No wind: the ball flies as it does on a calm day.";
+    if (!w) return ws.mode === "forecast" ? "No forecast yet for this date." : "Calm: no wind at this speed.";
+    const g = w.rawGust ? `, gusts ${Math.round(w.rawGust)}` : "";
+    return `${ws.mode === "forecast" ? "Forecast" : "Typed in"}: ${Math.round(w.rawMph)} mph${g} ${sayFrom(w.from)} at 10 m up in the open. You play in ${Math.round(w.expo * 100)}% of it (trees and hills): playing as ${Math.round(w.mph)} mph here. Winds are always given as the direction they blow from.`;
+  }
+  function onWindInput(e) {
+    const t = e.target.closest("[data-w]"); if (!t || card !== "wind") return;
+    const k = t.dataset.w, v = t.value === "" ? null : +t.value;
+    if (k === "mph") ws.manual.mph = Math.max(0, Math.min(MPH_MAX, v || 0));
+    else if (k === "gust") ws.manual.gust = v > 0 ? Math.min(MPH_MAX, v) : null;
+    else if (k === "from") ws.manual.from = v || 0;
+    else if (k === "expo") ws.expo = (v || 75) / 100;
+    else { windExtra(k, t); return; }
+    windChanged();
+  }
+  function windExtra() {}                                // step 2
+  function windChanged() {
+    saveWind();
+    const sum = document.getElementById("simWsum"); if (sum) sum.textContent = windSummary();
+    if (!H().done && !g && !busy && !aimSet) setup();      // pick the club and target again for this wind
+    cmp = null;
+    paint();
+  }
+
   /* ---------- the swing pad ---------- */
   function padDown(e) {
     if (busy || H().done || card) return;
@@ -432,7 +543,7 @@
     if (golferM) golferM.getElement().className = "sim-golfer " + (power > 0.25 ? "top" : "addr");
     if (onGreen()) { const ft = Math.round(power * g.scaleFt); padTxt.textContent = `Like ${an(ft)} ${ft} ft putt on flat ground${power > 1 ? " · past the scale" : ""}`; }
     else {
-      const yds = Math.round(bag()[club].total * SL.powerCurve(power).dist * factor().dist);
+      const yds = Math.round(bag()[club].total * SL.powerCurve(power).dist * factor().dist * windMul(club));
       padTxt.textContent = `${Math.round(power * 100)}% · about ${yds} yds${power > 1 ? " · overswing: more spread" : ""}`;
     }
   }
@@ -450,11 +561,12 @@
 
   /* ---------- hitting ---------- */
   function hit(sw) {
-    const b = ballPos(), lie0 = curLie(), spec = bag()[club], f = factor();
-    const r = SL.simulateShot({ from: b, aimBrg: bearing(b, aim), club: spec, swing: sw, factor: f, lieAt: simLieAt, gauss, pin: pin() });
+    const b = ballPos(), lie0 = curLie(), spec = bag()[club], f = factor(), w = holeWind();
+    const r = SL.simulateShot({ from: b, aimBrg: bearing(b, aim), club: spec, clubName: club, swing: sw, factor: f, lieAt: simLieAt, gauss, pin: pin(), wind: w });
     const rl = r.restLie || lie0;
     const shot = { club, from: b, to: r.rest, k: rl.k, lie: rl.label, own: rl.own, pen: r.penalty, kind: r.kind, yds: r.totalYds, carry: r.carryYds };
-    if (lie0.k === "tee") { shot.aim = aim; shot.total = spec.total; }   // for "Save as my plan"
+    // For "Save as my plan": the target, and how far the club goes in this wind.
+    if (lie0.k === "tee") { shot.aim = aim; shot.total = Math.round(spec.total * windMul(club)); if (w) shot.wind = { mph: Math.round(w.mph), from: w.from, gust: w.gust ? Math.round(w.gust) : null, src: w.src }; }
     if (r.holed) shot.holed = true;
     play({ flight: r.flight, roll: r.roll, land: r.land }, () => {
       const d = H(); d.shots.push(shot);
@@ -463,6 +575,7 @@
       else if (r.kind === "off") msg = `Off the course! +1 stroke, play again from the same spot`;
       else if (r.holed) msg = SL.holeStrokes(d) === 1 ? "Hole in one!" : "In the hole!";
       else msg += ` · ${r.totalYds} yds · ${rl.label}`;
+      if (r.wind && r.wind.mph > 0 && !r.holed && r.kind === "ok") msg += ` · ${SL.windWords(r.wind).toLowerCase()}`;
       after(msg, r.holed);
     });
   }
@@ -556,6 +669,8 @@
       case "next": goHole(n + 1); break;
       case "nexthole": goHole(n + 1); break;
       case "card": card = card === "round" ? null : "round"; renderCard(); break;
+      case "wind": card = card === "wind" ? null : "wind"; renderCard(true); break;
+      case "windmode": ws.mode = t.dataset.v; windChanged(); renderCard(true); break;
       case "round": card = "round"; renderCard(); break;
       case "close": card = null; renderCard(); break;
       case "replay": rnd.holes[n] = { shots: [], done: false }; save(); card = null; setup(); paint(); camera(true); toast(`Hole ${n} again, from the tee`); break;
@@ -606,7 +721,7 @@
     ensureLayers();
     if (!root) build();
     root.hidden = false;
-    st = load();
+    st = load(); ws = loadWind();
     rnd = st.rounds.find(r => r.id === st.cur);
     const finished = r => COURSE.holes.every(h => r.holes[h.number] && r.holes[h.number].done);
     if (!rnd || finished(rnd)) rnd = newRound();

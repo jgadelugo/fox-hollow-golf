@@ -153,21 +153,26 @@
       track, [lon, lat]), where it landed and stopped, and any penalty:
       water: +1, dropped 2 yds back from where it went in, along the line it came in on;
       off the course: +1 and the ball goes back to `from` (stroke and distance). */
-  function simulateShot({ from, aimBrg, club, swing, factor = { dist: 1, spread: 1 }, lieAt, gauss, pin = null }) {
+  function simulateShot({ from, aimBrg, club, swing, factor = { dist: 1, spread: 1 }, lieAt, gauss, pin = null, wind = null, clubName = "", rand = Math.random }) {
     const pc = powerCurve(swing.power), spread = pc.spread * (factor.spread || 1);
     const full = club.total * pc.dist * (factor.dist || 1) * (1 + club.len * spread * gauss());
-    const carryYds = Math.max(1, full * club.cf);
+    // Wind (none: the multipliers are exactly 1 and the drift 0, so a calm day is the old result).
+    const dry = full * club.cf;
+    const we = wind && wind.mph > 0 ? windEffect({ ...wind, brg: aimBrg, club: clubName, carry: dry, u: wind.gust > wind.mph ? rand() : 0 }) : null;
+    const carryYds = Math.max(1, dry * (we ? we.carryMul : 1));
+    const driftM = we ? we.drift * YD : 0, rollMul = we ? we.rollMul : 1;
     const startDeg = swing.startDeg + club.side * spread * gauss();
     const curve = swing.curveDeg || 0;
     const fr = frame(from), C = carryYds * YD;
     const s0 = Math.sin((aimBrg + startDeg) * D2R), c0 = Math.cos((aimBrg + startDeg) * D2R);
     const lat = C * Math.sin(curve * D2R);                  // how far the curve moves it sideways by landing
-    const at = t => { const along = C * t, side = lat * t * t; return [along * s0 + side * c0, along * c0 - side * s0]; };
+    const rb = aimBrg * D2R;                                // wind drift is sideways to the aim line, building up late in the flight
+    const at = t => { const along = C * t, side = lat * t * t, dr = driftM * t * t; return [along * s0 + side * c0 + dr * Math.cos(rb), along * c0 - side * s0 - dr * Math.sin(rb)]; };
     const N = Math.max(8, Math.min(60, Math.round(C / 4)));
     const flight = [];
     for (let i = 0; i <= N; i++) flight.push(fr.ll(at(i / N)));
     const land = flight[N];
-    const res = { flight, roll: [land], land, rest: land, carryYds: Math.round(carryYds), penalty: 0, kind: "ok", holed: false };
+    const res = { flight, roll: [land], land, rest: land, carryYds: Math.round(carryYds), penalty: 0, kind: "ok", holed: false, wind: we };
     const landLie = lieAt(land);
     res.landLie = landLie;
     if (pin && yardsBetween(land, pin) * YD < 0.054) { res.holed = true; res.rest = pin; res.restLie = landLie; return finish(res, from); }
@@ -175,7 +180,7 @@
     if (landLie.k === "off") return outOfBounds(res, from);
     // Roll on in the direction the ball was travelling when it came down.
     const a = fr.pt(flight[N - 1]), b = fr.pt(land), dir = Math.atan2(b[0] - a[0], b[1] - a[1]);
-    const rollM = club.total * (1 - club.cf) * pc.dist * (factor.dist || 1) * (LIE_ROLL[landLie.k] ?? 0.3) * YD;
+    const rollM = club.total * (1 - club.cf) * pc.dist * (factor.dist || 1) * (LIE_ROLL[landLie.k] ?? 0.3) * rollMul * YD;
     let restLie = landLie, prev = land;
     const lr = frame(land), step = 0.5;
     // The roll is a straight line: where it passes the cup, and how close.
@@ -299,7 +304,8 @@
     if (!plan || !plan.club) return "";
     const side = plan.aim && line && line.length > 1 ? aimSide(plan.aim, line).words : plan.side || "";
     const leaves = plan.leaves == null ? "" : plan.leaves > 0 ? ` · leaves ~${plan.leaves}` : " · pin high";
-    return `Plan: ${plan.club}${side ? " " + side : ""}${leaves}`;
+    const w = plan.wind && plan.wind.mph > 0 ? ` · for ${Math.round(plan.wind.mph)} mph from the ${compassShort(plan.wind.from)}` : "";
+    return `Plan: ${plan.club}${side ? " " + side : ""}${leaves}${w}`;
   }
 
   /* ---------- which club off the tee? ---------- */
@@ -343,13 +349,13 @@
       where it finishes: 1 for the shot, any penalty, plus strokesToHoleOut from where it stopped (off the
       course: stroke and distance, so the tee again). clubs: [{club, spec, aimBrg}]. The same seed for every
       club, so they face the same swings. Returns [{club, avg, water, off, sand, rough, left}] in the given order. */
-  function compareTeeClubs({ from, pin, clubs, lieAt, n = 500, seed = 1 }) {
+  function compareTeeClubs({ from, pin, clubs, lieAt, n = 500, seed = 1, wind = null }) {
     const swing = { power: 1, startDeg: 0, curveDeg: 0 }, fromTee = strokesToHoleOut(yardsBetween(from, pin), "tee");
     return clubs.map(({ club, spec, aimBrg }) => {
-      const gauss = gaussFrom(mulberry32(seed));
+      const gauss = gaussFrom(mulberry32(seed)), rand = mulberry32(seed + 7);
       let sum = 0, water = 0, off = 0, sand = 0, rough = 0, left = 0;
       for (let i = 0; i < n; i++) {
-        const r = simulateShot({ from, aimBrg, club: spec, swing, lieAt, gauss, pin });
+        const r = simulateShot({ from, aimBrg, club: spec, swing, lieAt, gauss, pin, wind, clubName: club, rand });
         let s = 1 + r.penalty;
         if (r.kind === "off") { s += fromTee; off++; }
         else if (!r.holed) {
@@ -362,6 +368,98 @@
       const ok = n - off;
       return { club, avg: sum / n, water: water / n, off: off / n, sand: sand / n, rough: rough / n, left: ok ? left / ok : null };
     });
+  }
+
+
+  /* ---------- wind ---------- */
+  // Weather services give the direction the wind blows FROM, and so does everything here (degrees clockwise from north).
+  const COMPASS = ["north", "north-north-east", "north-east", "east-north-east", "east", "east-south-east", "south-east", "south-south-east",
+    "south", "south-south-west", "south-west", "west-south-west", "west", "west-north-west", "north-west", "north-north-west"];
+  const COMPASS_SHORT = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  const compassIdx = deg => Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
+  const compassName = deg => COMPASS[compassIdx(deg)];
+  const compassShort = deg => COMPASS_SHORT[compassIdx(deg)];
+  const EXPOSURE = 0.75;               // the forecast is 10 m up in the open; a golfer feels about this much of it
+  const MIN_PER_HOLE = 13;
+  const HEAD_CARRY = 0.01, TAIL_CARRY = 0.005, TAIL_ROLL = 0.01, DRIFT_PER_MPH = 1;   // per mph; drift: yds per 100 yds of carry
+  const DRIFT_CLUB = { Driver: 1.15, PW: 1.2, GW: 1.2, SW: 1.2, LW: 1.2 };            // the driver, and high wedge shots, drift more
+
+  /** What a wind does to one shot. wind: {mph, from, gust}; brg: the shot's own line (ball → aim), not the hole's;
+      carry: yards the club would carry in calm air; u (0..1): how far from the steady speed to the gust speed this
+      shot's wind is. Returns {mph (used), head (mph, > 0 into the face), cross (mph, > 0 from the right), carryMul,
+      rollMul, drift (yds, > 0 to the right)}. No wind on putts. */
+  function windEffect({ mph = 0, from = 0, gust = null, brg = 0, club = "", carry = 150, u = 0 } = {}) {
+    const calm = { mph: 0, head: 0, cross: 0, carryMul: 1, rollMul: 1, drift: 0 };
+    if (club === "Putter" || !(mph > 0)) return calm;
+    const speed = gust > mph ? mph + (gust - mph) * Math.max(0, Math.min(1, u)) : mph;
+    const rel = (from - brg) * D2R, head = speed * Math.cos(rel), cross = speed * Math.sin(rel);
+    const carryMul = head >= 0 ? Math.max(0.5, 1 - HEAD_CARRY * head) : 1 + TAIL_CARRY * -head;
+    const rollMul = head >= 0 ? Math.max(0.5, 1 - HEAD_CARRY * head) : 1 + TAIL_ROLL * -head;
+    const drift = -cross * DRIFT_PER_MPH * (carry * carryMul / 100) * (DRIFT_CLUB[club] || 1) + 0;
+    return { mph: speed, head, cross, carryMul, rollMul, drift };
+  }
+  /** The share of a club's calm-air distance it goes in this wind (carry and roll together). */
+  const windTotalMul = (we, cf = 0.94) => cf * we.carryMul + (1 - cf) * we.rollMul;
+  /** A distance as it plays in the wind: yards of calm air that feel like `yds` (a 7-iron's carry/roll split). */
+  function playsLike(yds, wind, brg) {
+    if (!wind || !(wind.mph > 0)) return yds;
+    return yds / windTotalMul(windEffect({ ...wind, brg, club: "7i", carry: yds }));
+  }
+  /** The wind in words relative to a shot line: "Into 15, off the right". Empty when it hardly matters (< 2 mph either way). */
+  function windWords(we) {
+    if (!we || !(we.mph > 0)) return "";
+    const h = Math.round(Math.abs(we.head)), c = Math.round(Math.abs(we.cross)), out = [];
+    if (h >= 2) out.push(we.head > 0 ? "Into " + h : "Down " + h);
+    if (c >= 2) out.push(out.length ? `off the ${we.cross > 0 ? "right" : "left"}` : `Across ${c}, off the ${we.cross > 0 ? "right" : "left"}`);
+    return out.join(", ") || "Light wind";
+  }
+  /** "Into 15, off the right: plays 168, take 5i, aim 12 yds right". wind: one hole's wind; from, aim, toPin: points and yards;
+      take: the club chosen; drift: yards to aim into the wind (+ right) if the caller has worked it out. */
+  function caddyWindLine({ wind, from, aim, yds, take, drift }) {
+    if (!wind || !(wind.mph > 0)) return "";
+    const brg = bearingOf(from, aim), we = windEffect({ ...wind, brg, club: take || "7i", carry: yds });
+    const w = windWords(we);
+    if (!w || w === "Light wind") return w ? `Wind ${Math.round(wind.mph)} mph: hardly matters` : "";
+    const plays = Math.round(playsLike(yds, wind, brg)), parts = [];
+    if (Math.abs(plays - yds) >= 2) parts.push(`plays ${plays}`);
+    if (take) parts.push(`take ${take}`);
+    const dr = drift == null ? we.drift : drift;
+    if (Math.abs(dr) >= 3) parts.push(`aim ${Math.round(Math.abs(dr))} yds ${dr < 0 ? "right" : "left"}`);
+    return w + (parts.length ? ": " + parts.join(", ") : "");
+  }
+  /** The forecast hour a hole is played in. hours: [{time: "YYYY-MM-DDTHH:MM" (local), mph, from, gust}]; tee: "HH:MM". Hole n starts
+      13 minutes a hole after the tee time; the nearest hour of the forecast is used. */
+  function holeWind(hours, tee, n, perHole = MIN_PER_HOLE) {
+    if (!hours || !hours.length) return null;
+    const m = /^(\d{1,2}):(\d{2})$/.exec(tee || "") || [0, "8", "00"];
+    const day = hours[0].time.slice(0, 10), want = (+m[1]) * 60 + (+m[2]) + (n - 1) * perHole;
+    let best = null, bd = Infinity;
+    hours.forEach(h => {
+      if (h.time.slice(0, 10) !== day) return;
+      const d = Math.abs((+h.time.slice(11, 13)) * 60 + (+h.time.slice(14, 16)) - want);
+      if (d < bd) { bd = d; best = h; }
+    });
+    return best;
+  }
+  /** Open-Meteo's hourly answer → [{time, mph, from, gust}] (mph, local time). */
+  function parseForecast(json) {
+    const h = json && json.hourly;
+    if (!h || !Array.isArray(h.time)) return [];
+    return h.time.map((t, i) => ({ time: t, mph: Math.round(h.wind_speed_10m[i] * 10) / 10, from: Math.round(h.wind_direction_10m[i]), gust: Math.round(h.wind_gusts_10m[i] * 10) / 10 }))
+      .filter(x => Number.isFinite(x.mph) && Number.isFinite(x.from));
+  }
+  /** The wind for hole n from the saved wind state (see sim.js): {mph, gust, from, rawMph, rawGust, expo, src, time} playing at
+      the exposure share of the forecast, or null on a calm day. forecastDay: only a forecast for that day counts (the play screen). */
+  function windForHole(ws, n, forecastDay = null) {
+    if (!ws) return null;
+    const expo = ws.expo > 0 && ws.expo <= 1.5 ? ws.expo : EXPOSURE;
+    let raw = null, src = "";
+    const fc = ws.forecasts && ws.forecasts[forecastDay || ws.date];
+    if (forecastDay || ws.mode === "forecast") { if (fc && fc.hours) { raw = holeWind(fc.hours, ws.tee, n); src = "forecast"; } }
+    else if (ws.mode === "manual" && ws.manual) { raw = ws.manual; src = "typed"; }
+    if (!raw || !(raw.mph > 0)) return null;
+    const rg = raw.gust > raw.mph ? raw.gust : null;
+    return { mph: raw.mph * expo, gust: rg ? rg * expo : null, from: raw.from, rawMph: raw.mph, rawGust: rg, expo, src, time: raw.time || null };
   }
 
   /* ---------- randomness ---------- */
@@ -377,6 +475,8 @@
     YD, FT, BAG_ORDER, DEFAULT_BAG, WEDGES, MIN_LEARN, MAX_POWER, CUP_R, GIMME_M, LIE_ROLL,
     learnedBag, aimPoint, pickClub, simLie, nextShotFactor, swingFromGesture, powerCurve, simulateShot,
     decelFor, puttSpeed, rollBall, puttFromSwing, puttScaleFt, holeStrokes,
+    windEffect, windTotalMul, playsLike, windWords, caddyWindLine, holeWind, parseForecast, windForHole,
+    compassName, compassShort, EXPOSURE, MIN_PER_HOLE,
     sideOfLine, aimSide, planLeaves, planText, strokesToHoleOut, teeCandidates, compareTeeClubs,
     yardsBetween, bearingOf, dest, lineDistance, frame, mulberry32, gaussFrom, median,
   };

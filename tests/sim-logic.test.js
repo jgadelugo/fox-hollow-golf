@@ -350,3 +350,122 @@ test("every course: comparing tee clubs on every par 4 and 5 gives sensible aver
     }
   }
 });
+
+/* ---------- wind ---------- */
+const flat = () => ({ k: "fairway", label: "Fairway" });
+const sevenI = S.DEFAULT_BAG["7i"];
+const shotWith = (wind, extra = {}) => S.simulateShot({ from: [-74.70, 40.62], aimBrg: 0, club: sevenI, clubName: "7i", swing: straight(), lieAt: flat, gauss: zero, wind, ...extra });
+
+test("wind: no wind, a zero speed and a missing wind all give exactly the calm result", () => {
+  const calm = shotWith(null);
+  for (const w of [{ mph: 0, from: 90 }, undefined]) {
+    const r = shotWith(w);
+    assert.deepStrictEqual(r.flight, calm.flight);
+    assert.deepStrictEqual(r.rest, calm.rest);
+    assert.strictEqual(r.carryYds, calm.carryYds);
+  }
+  assert.strictEqual(S.windEffect({ mph: 0, from: 10, brg: 20 }).drift, 0);
+});
+
+test("wind: a headwind takes 1% of the carry per mph, a tailwind adds 0.5% per mph", () => {
+  const into = S.windEffect({ mph: 20, from: 0, brg: 0 }), down = S.windEffect({ mph: 20, from: 180, brg: 0 });
+  assert.ok(Math.abs(into.carryMul - 0.8) < 1e-9, `into ${into.carryMul}`);
+  assert.ok(Math.abs(down.carryMul - 1.1) < 1e-9, `down ${down.carryMul}`);
+  assert.ok(down.rollMul > 1 && into.rollMul < 1, "a tailwind runs on, a headwind checks it");
+  const calm = shotWith(null).carryYds, a = shotWith({ mph: 20, from: 0 }).carryYds, b = shotWith({ mph: 20, from: 180 }).carryYds;
+  assert.ok(Math.abs(a - calm * 0.8) <= 1, `carry into ${a} vs ${calm}`);
+  assert.ok(Math.abs(b - calm * 1.1) <= 1, `carry down ${b} vs ${calm}`);
+});
+
+test("wind: it is measured against the shot's own line, not north", () => {
+  // Wind from the east: a headwind for a shot going east, a tailwind going west, a crosswind going north.
+  assert.ok(S.windEffect({ mph: 10, from: 90, brg: 90 }).head > 9.99);
+  assert.ok(S.windEffect({ mph: 10, from: 90, brg: 270 }).head < -9.99);
+  const n = S.windEffect({ mph: 10, from: 90, brg: 0 });
+  assert.ok(Math.abs(n.head) < 1e-9 && n.cross > 9.99, "from the right of a shot going north");
+});
+
+test("wind: from the right moves the ball left, and more with a longer carry", () => {
+  const w = { mph: 10, from: 90 };            // from the east, shot going north
+  const sc = shotWith(w), calm = shotWith(null);
+  const brgDiff = (S.bearingOf(calm.land, sc.land) + 360) % 360;
+  assert.ok(brgDiff > 180, `landed left of the calm landing (bearing ${brgDiff})`);
+  const d7 = S.windEffect({ ...w, brg: 0, club: "7i", carry: 130 }).drift, d7long = S.windEffect({ ...w, brg: 0, club: "7i", carry: 260 }).drift;
+  assert.ok(d7 < 0 && d7long < d7 && Math.abs(d7long / d7 - 2) < 0.01, `${d7} ${d7long}`);
+  assert.ok(Math.abs(d7 + 1.3 * 10) < 0.5, "about 1 yd a mph for 100 yds of carry");
+  // And it is a mirror image from the left.
+  assert.ok(Math.abs(S.windEffect({ mph: 10, from: 270, brg: 0, club: "7i", carry: 130 }).drift + d7) < 1e-9);
+  assert.ok(Math.abs(S.yardsBetween(calm.land, sc.land) - Math.abs(S.windEffect({ ...w, brg: 0, club: "7i", carry: 130 * 0.94 }).drift)) < 1.5);
+  // The driver and the wedges drift more than a mid-iron.
+  const dr = c => Math.abs(S.windEffect({ ...w, brg: 0, club: c, carry: 150 }).drift);
+  assert.ok(dr("Driver") > dr("7i") && dr("SW") > dr("7i"));
+});
+
+test("wind: gusts stay between the steady speed and the gust speed", () => {
+  for (const u of [0, 0.25, 0.5, 0.99, 1]) {
+    const e = S.windEffect({ mph: 10, from: 0, gust: 25, brg: 0, u });
+    assert.ok(e.mph >= 10 && e.mph <= 25, `${u}: ${e.mph}`);
+  }
+  assert.strictEqual(S.windEffect({ mph: 10, from: 0, gust: 25, brg: 0, u: 0 }).mph, 10);
+  assert.strictEqual(S.windEffect({ mph: 10, from: 0, gust: 25, brg: 0, u: 1 }).mph, 25);
+  const rand = S.mulberry32(5), cs = [];
+  for (let i = 0; i < 50; i++) cs.push(shotWith({ mph: 10, from: 0, gust: 25 }, { rand }).wind.mph);
+  assert.ok(cs.every(v => v >= 10 && v <= 25) && Math.max(...cs) - Math.min(...cs) > 5, "each shot draws its own gust");
+});
+
+test("wind: putts ignore it", () => {
+  const e = S.windEffect({ mph: 30, from: 0, brg: 0, club: "Putter" });
+  assert.deepStrictEqual(e, { mph: 0, head: 0, cross: 0, carryMul: 1, rollMul: 1, drift: 0 });
+});
+
+test("wind: plays-like distances and the caddy line", () => {
+  assert.strictEqual(S.playsLike(150, null, 0), 150);
+  assert.ok(S.playsLike(150, { mph: 15, from: 0 }, 0) > 170, "into 15 plays about 18% longer");
+  assert.ok(S.playsLike(150, { mph: 15, from: 180 }, 0) < 145, "downwind plays shorter");
+  const from = [-74.70, 40.62], aim = S.dest(from, 0, 150 * S.YD);
+  const line = S.caddyWindLine({ wind: { mph: 15, from: 0 }, from, aim, yds: 150, take: "5i" });
+  assert.match(line, /^Into 15: plays 1\d\d, take 5i/);
+  assert.match(S.caddyWindLine({ wind: { mph: 10, from: 90 }, from, aim, yds: 150, take: "7i" }), /off the right.*aim 1\d yds right/);
+  assert.strictEqual(S.caddyWindLine({ wind: null, from, aim, yds: 150 }), "");
+});
+
+test("wind: the clubs' plays-like distances change which club pickClub chooses", () => {
+  const eff = (wind, brg) => { const o = {}; S.BAG_ORDER.forEach(c => { o[c] = { total: S.DEFAULT_BAG[c].total * S.windTotalMul(S.windEffect({ ...wind, brg, club: c }), S.DEFAULT_BAG[c].cf) }; }); return o; };
+  const calm = S.pickClub(eff({ mph: 0, from: 0 }, 0), 150, false, 4), into = S.pickClub(eff({ mph: 20, from: 0 }, 0), 150, false, 4), down = S.pickClub(eff({ mph: 20, from: 180 }, 0), 150, false, 4);
+  assert.ok(S.BAG_ORDER.indexOf(into) < S.BAG_ORDER.indexOf(calm), `into: ${into} vs ${calm}`);
+  assert.ok(S.BAG_ORDER.indexOf(down) > S.BAG_ORDER.indexOf(calm), `down: ${down} vs ${calm}`);
+});
+
+test("forecast: one hour per hole, 13 minutes a hole from the tee time", () => {
+  const hours = Array.from({ length: 24 }, (_, h) => ({ time: `2026-12-09T${String(h).padStart(2, "0")}:00`, mph: h, from: 90, gust: h + 5 }));
+  assert.strictEqual(S.holeWind(hours, "08:00", 1).mph, 8);
+  assert.strictEqual(S.holeWind(hours, "08:00", 10).mph, 10, "hole 10 starts about 9:57");
+  assert.strictEqual(S.holeWind(hours, "08:00", 3).mph, 8, "8:26 is nearer 8:00");
+  assert.strictEqual(S.holeWind(hours, "08:00", 5).mph, 9, "8:52 is nearer 9:00");
+  assert.strictEqual(S.holeWind([], "08:00", 1), null);
+  const parsed = S.parseForecast({ hourly: { time: ["2026-12-09T08:00"], wind_speed_10m: [12.34], wind_direction_10m: [270.4], wind_gusts_10m: [20] } });
+  assert.deepStrictEqual(parsed, [{ time: "2026-12-09T08:00", mph: 12.3, from: 270, gust: 20 }]);
+});
+
+test("windForHole: typed wind and forecasts play at the exposure share, and calm gives null", () => {
+  assert.strictEqual(S.windForHole({ mode: "manual", manual: { mph: 0, from: 90 } }, 1), null);
+  assert.strictEqual(S.windForHole({ mode: "off", manual: { mph: 20, from: 90 } }, 1), null);
+  const w = S.windForHole({ mode: "manual", manual: { mph: 20, from: 90, gust: 30 } }, 4);
+  assert.strictEqual(w.mph, 15); assert.strictEqual(w.gust, 22.5); assert.strictEqual(w.rawMph, 20); assert.strictEqual(w.from, 90);
+  assert.strictEqual(S.windForHole({ mode: "manual", expo: 1, manual: { mph: 20, from: 90 } }, 1).mph, 20);
+  const ws = { mode: "manual", date: "2026-12-09", tee: "08:00", forecasts: { "2026-12-09": { hours: [{ time: "2026-12-09T08:00", mph: 8, from: 0, gust: 8 }] } } };
+  assert.strictEqual(S.windForHole(ws, 1, "2026-12-09").src, "forecast", "the play screen takes the forecast for the day");
+  assert.strictEqual(S.windForHole(ws, 1, "2026-12-10"), null, "no forecast for another day");
+  assert.match(S.planText({ club: "5W", side: "at the centre", leaves: 150, wind: { mph: 12, from: 90 } }, null), /for 12 mph from the E$/);
+});
+
+for (const { id, course } of COURSES) {
+  test(`wind: a crosswind shifts the ball sideways on ${id}`, () => {
+    window.COURSE = course;
+    const h = course.holes[0], from = h.line[0], brg = S.bearingOf(h.line[0], h.line[1]);
+    const calm = S.simulateShot({ from, aimBrg: brg, club: sevenI, clubName: "7i", swing: straight(), lieAt: () => flat(), gauss: zero });
+    const w = S.simulateShot({ from, aimBrg: brg, club: sevenI, clubName: "7i", swing: straight(), lieAt: () => flat(), gauss: zero, wind: { mph: 15, from: (brg + 90) % 360 } });
+    assert.ok(S.yardsBetween(calm.land, w.land) > 10);
+    assert.ok(((S.bearingOf(calm.land, w.land) - brg + 540) % 360) - 180 < 0, "pushed left of the line");
+  });
+}
