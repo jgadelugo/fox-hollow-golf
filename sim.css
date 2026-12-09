@@ -5,20 +5,28 @@ body.simming { grid-template-rows: minmax(0, 1fr); }
 body.simming .top, body.simming #panel, body.simming .mapctl, body.simming .maphole, body.simming #play { display: none !important; }
 body.simming .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 body.simming #map { top: var(--sim-top, 0px); bottom: var(--sim-bot, 0px); }
+body.simming .mapwrap { overflow: hidden; }   /* nothing in the sim may make the page wider than the screen */
 body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bottom: auto; z-index: 60; max-width: min(92vw, 460px); white-space: normal; }
 
 #sim .sim-top, #sim .sim-bot { position: absolute; left: 0; right: 0; z-index: 8; background: var(--panel); }
-#sim .sim-top { top: 0; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line);
+#sim .sim-top { top: 0; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); overflow: hidden;
   padding: calc(6px + env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) 6px max(8px, env(safe-area-inset-left, 0px)); }
-#sim .sim-top > button { min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; }
+#sim .sim-top > button { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; }
 #sim .sim-top > button.sim-x { font-size: 17px; }
-#sim .sim-hole { display: flex; flex-direction: column; line-height: 1.15; padding: 0 2px; white-space: nowrap; }
+/* The hole label takes the room that's left and cuts its end off on a narrow phone, so the bar never
+   gets wider than the screen (a wider bar widens the whole page, and the ⋯ menu falls off the right). */
+#sim .sim-hole { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; padding: 0 2px; white-space: nowrap; }
+#sim .sim-hole b, #sim .sim-hole span { overflow: hidden; text-overflow: ellipsis; }
 #sim .sim-hole b { font-size: 16px; }
 #sim .sim-hole span, #sim .sim-score span { color: var(--muted); font-size: 12px; }
-#sim .sim-grow { flex: 1; }
-#sim .sim-score { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; padding: 0 4px; }
+#sim .sim-score { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; padding: 0 4px; }
 #sim .sim-score b { font-size: 16px; }
-#sim button.sim-sm { min-height: 40px; min-width: 0; font-size: 13px; font-weight: 600; padding: 0 10px; }
+#sim button.sim-sm { flex: 0 0 auto; min-height: 40px; min-width: 0; font-size: 13px; font-weight: 600; padding: 0 10px; }
+@media (max-width: 380px) {
+  #sim .sim-top { gap: 2px; }
+  #sim .sim-top > button { min-width: 40px; }
+  #sim button.sim-sm { padding: 0 8px; }
+}
 
 #sim .sim-bot { bottom: 0; border-top: 1px solid var(--line); display: grid; gap: 6px;
   padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }

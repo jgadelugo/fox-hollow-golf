@@ -246,7 +246,6 @@
       <button data-a="prev" aria-label="Previous hole">‹</button>
       <div class="sim-hole"><b>Hole ${n} · Par ${h.par}</b><span>${h.yards} yds · ${d.done ? "finished" : "shot " + (SL.holeStrokes(d) + 1)}</span></div>
       <button data-a="next" aria-label="Next hole">›</button>
-      <div class="sim-grow"></div>
       <div class="sim-score"><b>${sc.k ? fmtDiff(sc.s - sc.p) : "E"}</b><span>${sc.k ? "thru " + sc.k : "practice"}</span></div>
       <button data-a="card" class="sim-sm">Card</button>`;
     // What the ball is sitting in, how far it is, and any undo.

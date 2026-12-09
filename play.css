@@ -20,6 +20,7 @@ body.playing .toast.act.show { padding: 2px 4px 2px 14px; }
 #play .pl-grow { flex: 1; }
 #play button.pl-sm { min-height: 44px; font-size: 13px; font-weight: 600; padding: 0 10px; border-radius: 10px; }
 #play button.pl-sm.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+@media (max-width: 340px) { #play button.pl-sm { padding: 0 7px; } #play .pl-top { gap: 4px; } }   /* smallest phones: keep Details on screen */
 
 /* Mode strip */
 #play .pl-modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
