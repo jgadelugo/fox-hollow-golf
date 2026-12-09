@@ -386,7 +386,7 @@
     } else if (onGreen()) {
       const ft = Math.round(meters(ballPos(), pin()) / SL.FT), gr = GREEN_GRID(n);
       info = `<span class="lie lie-green">Green</span><span class="sim-msg"><b>${ft} ft</b> putt${gr ? "" : " · no slope data, plays flat"}</span>`;
-      if (read && read.c) info += `<span class="sim-read">${read.c.why ? esc(read.c.why) : esc(read.c.aimShort || read.c.aim) + " · like " + read.c.playsFt + " ft"}</span>`;
+      if (read && read.c) info += `<span class="sim-read">${read.c.why ? esc(read.c.why) : esc(read.c.aimShort || read.c.aim) + " · like " + readPlaysFt() + " ft"}</span>`;
     } else {
       const k = lie.k === "tee" ? "fairway" : lie.k;
       const pl = fromPlan && samePlan(planFor(n), { club, aim }) ? " · 📌 your plan" : "";
@@ -611,7 +611,7 @@
   function padDown(e) {
     if (busy || H().done || card) return;
     try { padEl.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety: the drag still works inside the pad */ }
-    g = { x0: e.clientX, y0: e.clientY, low: { x: e.clientX, y: e.clientY }, phase: "back", pts: [], scaleFt: onGreen() ? SL.puttScaleFt(meters(ballPos(), pin()) / SL.FT) : 0 };
+    g = { x0: e.clientX, y0: e.clientY, low: { x: e.clientX, y: e.clientY }, phase: "back", pts: [], scaleFt: onGreen() ? puttScaleNow() : 0 };
     pose("addr");
     e.preventDefault();
   }
@@ -784,12 +784,23 @@
       case "which": compare(); break;
     }
   }
+  // What the caddy's read plays like, in whole feet and never under 1 (a steep downhill can round to 0).
+  function readPlaysFt() {
+    const p = read && read.c && read.c.playsFt;
+    return Number.isFinite(p) ? Math.max(1, Math.round(p)) : 0;
+  }
+  // The pad's putt scale: from the real distance, or from what the read says it plays like if that is longer.
+  function puttScaleNow() {
+    const real = meters(ballPos(), pin()) / SL.FT, b = ballPos();
+    const mine = read && read.c && !read.c.why && read.from && read.from[0] === b[0] && read.from[1] === b[1];
+    return SL.puttScaleFt(mine ? Math.max(real, readPlaysFt()) : real);
+  }
   function showRead() {
     const b = ballPos();
     infoEl.querySelector(".sim-msg").insertAdjacentHTML("beforeend", " · reading…");
     setTimeout(() => {
       const c = caddyRead(n, b);
-      read = { c };
+      read = { c, from: b };
       if (c && c.aimPt) { aim = c.aimPt; aimSet = true; }
       paint();
     }, 30);
