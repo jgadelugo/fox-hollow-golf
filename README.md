@@ -40,6 +40,19 @@ How stats are counted:
 - **Fairway hit**: on a par 4 or 5, the tee shot finished on this hole's fairway with no penalty.
 - **Green in regulation**: strokes before putting (including penalties) ≤ par − 2, and you putted at least once.
 
+## Practice round (the night before)
+
+Play the course on your phone before you play it for real: **⋯ → Practice round (night before)**, or open the page with `?sim=1` (`?course=spooky-brook&sim=1` for another course).
+
+- A golfer stands at the ball on the satellite map. The app picks a club (the driver off a par 4 or 5 tee, else the longest club that doesn't fly past the pin) and puts a target on the hole line at that club's distance. Tap another club, tap the map to move the target, or drag it.
+- **Swing on the pad** at the bottom: drag down for the backswing (the bar shows how far that hits it), then flick up. A flick that leans left or right starts the ball that way, and a flick that bows curves it. Dragging past the black line is an overswing: a little longer, a lot wilder.
+- The ball flies and rolls by where it lands (long on the fairway, short in the rough, not at all in sand). Water costs a stroke and drops you where the ball went in. Off the course costs a stroke and you play again from the same spot. Rough and fairway bunkers take distance off the next shot.
+- On the green you putt: the drag sets the pace ("like a 20 ft putt on flat ground") and the ball rolls over the green's lidar slopes at the green speed you pick. **Caddy read** shows the aim and pace. Putts that finish inside 2 ft are given.
+- **Mulligan** takes the last shot back. **Card** shows the practice scorecard, where you can tap a hole to play it.
+- **My bag**: once you've logged a club 3 or more times in your real rounds (at any course), the practice round uses your median distance for it. Those clubs are underlined. Tap **My bag** to switch to the default bag.
+
+Practice rounds are saved per course in this browser and never count in your real rounds, stats or group scorecard. The ball flight is a simple model, so use it to learn the holes and plan your clubs and targets, not for exact yardages. There are no trees in the course data, so a ball in the woods plays from the rough.
+
 ## Group scorecard (for friends)
 
 https://jgadelugo.github.io/fox-hollow-golf/group/ is a live scorecard for your group.
@@ -71,7 +84,7 @@ Green slopes come from the [USGS 3DEP](https://www.usgs.gov/3d-elevation-program
 python scripts/build_greens.py   # writes green-data.js (needs numpy, shapely, Pillow)
 ```
 
-The play screen's distance and mode logic lives in `play-logic.js` (no page needed). Its tests run with `node --test tests/play-logic.test.js`.
+The play screen's distance and mode logic lives in `play-logic.js` (no page needed). Its tests run with `node --test tests/play-logic.test.js`. The practice round's model (swing, flight, roll, penalties, putting) lives in `sim-logic.js`, tested on every built course with `node --test tests/sim-logic.test.js`.
 
 ### Other courses (trial)
 

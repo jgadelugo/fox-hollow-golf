@@ -9,6 +9,7 @@
 <title>Fox Hollow Shot Map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css">
 <link rel="stylesheet" href="play.css">
+<link rel="stylesheet" href="sim.css">
 <style>
 :root {
   --bg: #f4f5f1;
@@ -240,6 +241,7 @@ select, input[type="text"], input[type="date"] {
         <label class="fld">Date<input type="date" id="rDate"></label>
         <hr>
         <div class="courses" id="courseList"></div>
+        <button data-menu="sim">Practice round (night before)</button>
         <button data-menu="group">Group scorecard (live) ↗</button>
         <button data-menu="export">Export rounds (JSON)</button>
         <button data-menu="import">Import rounds…</button>
@@ -1107,6 +1109,7 @@ map.on("click", e => {
   mapTap([e.lngLat.lng, e.lngLat.lat]);
 });
 function mapTap(p) {
+  if (window.Sim && window.Sim.onMapTap(p)) return;   // the practice round (sim.js) moves its target instead
   if (view !== "hole") return;
   if (greenMode && readMode) { setReadSpot(p); return; }
   const d = hd(holeNo, true);
@@ -1472,6 +1475,7 @@ function renderPanel() {
   if (window.Play) window.Play.onRender();   // the play screen (play.js) follows every change
 }
 function render(moveCamera, animate = true) {
+  if (window.Sim && window.Sim.active()) { window.Sim.onRender(); return; }   // the practice round has the map
   renderPanel();
   if (!map.getSource("shots")) return;
   styleMap();
@@ -1488,5 +1492,7 @@ if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) navigat
 </script>
 <script src="play-logic.js"></script>
 <script src="play.js"></script>
+<script src="sim-logic.js"></script>
+<script src="sim.js"></script>
 </body>
 </html>

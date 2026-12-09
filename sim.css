@@ -1,0 +1,77 @@
+/* Night-before practice round (sim.js). Reuses the colour variables from index.html. */
+#sim[hidden] { display: none; }
+/* While the sim is open the map gets the whole screen between the sim's top bar and its swing pad. */
+body.simming { grid-template-rows: minmax(0, 1fr); }
+body.simming .top, body.simming #panel, body.simming .mapctl, body.simming .maphole, body.simming #play { display: none !important; }
+body.simming .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+body.simming #map { top: var(--sim-top, 0px); bottom: var(--sim-bot, 0px); }
+body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bottom: auto; z-index: 60; max-width: min(92vw, 460px); white-space: normal; }
+
+#sim .sim-top, #sim .sim-bot { position: absolute; left: 0; right: 0; z-index: 8; background: var(--panel); }
+#sim .sim-top { top: 0; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line);
+  padding: calc(6px + env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) 6px max(8px, env(safe-area-inset-left, 0px)); }
+#sim .sim-top > button { min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; }
+#sim .sim-top > button.sim-x { font-size: 17px; }
+#sim .sim-hole { display: flex; flex-direction: column; line-height: 1.15; padding: 0 2px; white-space: nowrap; }
+#sim .sim-hole b { font-size: 16px; }
+#sim .sim-hole span, #sim .sim-score span { color: var(--muted); font-size: 12px; }
+#sim .sim-grow { flex: 1; }
+#sim .sim-score { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; padding: 0 4px; }
+#sim .sim-score b { font-size: 16px; }
+#sim button.sim-sm { min-height: 40px; min-width: 0; font-size: 13px; font-weight: 600; padding: 0 10px; }
+
+#sim .sim-bot { bottom: 0; border-top: 1px solid var(--line); display: grid; gap: 6px;
+  padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
+#sim .sim-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 40px; max-width: 640px; width: 100%; margin: 0 auto; }
+#sim .sim-info .sim-msg { flex: 1; font-size: 15px; min-width: 0; }
+#sim .sim-info .sim-msg b { font-size: 18px; }
+#sim .sim-read { flex: 1 1 100%; background: var(--chip); border-left: 4px solid var(--shot); border-radius: 8px; padding: 6px 10px; font-size: 14px; font-weight: 600; }
+#sim .lie { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line); white-space: nowrap; }
+
+#sim .sim-bag { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: 640px; width: 100%; margin: 0 auto; min-height: 50px; }
+#sim .sim-bag::-webkit-scrollbar { display: none; }
+#sim .sim-club { flex: 0 0 auto; display: grid; place-items: center; min-width: 52px; min-height: 50px; padding: 2px 8px; line-height: 1.1; border-radius: 10px; }
+#sim .sim-club b { font-size: 15px; }
+#sim .sim-club span { font-size: 12px; color: var(--muted); }
+#sim .sim-club.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); opacity: 1; }
+#sim .sim-club.on span { color: inherit; opacity: .85; }
+#sim .sim-club.learned span { text-decoration: underline; text-decoration-color: var(--shot); text-decoration-thickness: 2px; text-underline-offset: 2px; }
+#sim .sim-bagmode { background: transparent; border-style: dashed; }
+
+/* The swing pad: drag down from anywhere on it, then flick up. touch-action: none keeps the page still. */
+#sim .sim-pad { position: relative; height: 132px; max-width: 640px; width: 100%; margin: 0 auto; border-radius: 14px; touch-action: none; user-select: none; -webkit-user-select: none;
+  background: repeating-linear-gradient(180deg, var(--chip) 0 22px, transparent 22px 23px), var(--chip); border: 1px solid var(--line); cursor: ns-resize;
+  display: grid; place-items: center; }
+#sim .sim-pad.off { opacity: .45; pointer-events: none; }
+#sim .sim-meter { position: absolute; left: 12px; right: 12px; top: 10px; height: 12px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+#sim .sim-meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent); }
+#sim .sim-pad.over .sim-meter i { background: var(--pen); }
+#sim .sim-meter b { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); opacity: .6; }
+#sim .sim-meter b.full { width: 2px; opacity: 1; background: var(--ink); }
+#sim .sim-padtxt { font-size: 15px; font-weight: 600; color: var(--muted); text-align: center; padding: 22px 12px 0; pointer-events: none; }
+#sim .sim-padtxt::before { content: "⇣  ⇡"; display: block; font-size: 22px; letter-spacing: 6px; opacity: .55; }
+
+/* The card over the map: hole finished, or the practice scorecard. */
+#sim .sim-card { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; background: rgba(10,12,9,.45); padding: 16px; }
+#sim .sim-card[hidden] { display: none; }
+#sim .sim-cardin { background: var(--panel); border-radius: 16px; padding: 18px; width: min(360px, 100%); display: grid; gap: 8px; text-align: center;
+  box-shadow: 0 12px 32px rgba(0,0,0,.35); max-height: 100%; overflow-y: auto; }
+#sim .sim-cardin.sim-wide { width: min(560px, 100%); }
+#sim .sim-cardin p { margin: 0; }
+#sim .sim-k { color: var(--muted); font-size: 13px; }
+#sim .sim-big { font-size: 56px; font-weight: 800; line-height: 1; }
+#sim .sim-name { font-size: 20px; font-weight: 700; color: var(--accent); }
+#sim .sim-cardin button { min-height: 48px; font-size: 16px; font-weight: 600; }
+#sim .sim-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* On the map */
+.sim-ball { width: 11px; height: 11px; border-radius: 50%; background: #fff; border: 1.5px solid #222; box-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.sim-shadow { width: 9px; height: 5px; border-radius: 50%; background: rgba(0,0,0,.45); }
+.sim-aim { width: 30px; height: 30px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 0 0 1.5px rgba(0,0,0,.6), inset 0 0 0 1.5px rgba(0,0,0,.4); cursor: grab;
+  background: radial-gradient(circle, #fff 0 2.5px, transparent 3px); }
+.sim-aimlbl { pointer-events: none; }
+.sim-golfer { pointer-events: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); }
+.sim-golfer .sg-club { transform-box: view-box; transform-origin: 15px 17px; transition: transform .16s ease-out; }
+.sim-golfer.addr .sg-club { transform: rotate(0deg); }
+.sim-golfer.top .sg-club { transform: rotate(-150deg); transition-duration: .3s; }
+.sim-golfer.finish .sg-club { transform: rotate(165deg); transition-duration: .14s; }
