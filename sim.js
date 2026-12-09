@@ -34,7 +34,7 @@
   let ws = null;                             // the wind: see loadWind()
   let cmp = null;                            // {key, res, todo}: the "Which club?" comparison on show
   let fromPlan = false;                      // the tee club and target came from your saved plan
-  let root, topEl, windEl, infoEl, bagEl, padEl, meterEl, padTxt, cardEl;
+  let root, topEl, windEl, infoEl, chipsEl, cmpEl, tipEl, bagEl, padEl, meterEl, padTxt, cardEl;
   let simMarkers = [], golferM = null, ballM = null, aimM = null, aimLbl = null;
   let g = null;                              // the swing in progress
 
@@ -163,8 +163,8 @@
     const pct = v => Math.round(v * 100) + "%";
     const trouble = r => [r.water >= 0.1 ? pct(r.water) + " water" : "", r.off >= 0.1 ? pct(r.off) + " off course" : "", r.sand >= 0.15 ? pct(r.sand) + " sand" : ""].filter(Boolean).join(", ");
     const why = best ? res.filter(r => trouble(r)).map(r => `${nm(r.club)}: ${trouble(r)}. `).join("") : "";
-    return `<div class="sim-cmp"><div class="sim-cmprow">${items}</div>
-      <small>${why}Average strokes for the hole over ${CMP_N} tee shots each with your bag's spread, aimed ${aimSet ? "at your target" : "down the hole line"}. An estimate from a rough bogey-golfer table.</small></div>`;
+    return `<div class="sim-cmphead"><button data-a="cmpx" class="sim-chip" aria-label="Close the comparison">✕</button><div class="sim-cmprow">${items}</div></div>
+      <small>${why}Average strokes for the hole over ${CMP_N} tee shots each with your bag's spread, aimed ${aimSet ? "at your target" : "down the hole line"}. An estimate from a rough bogey-golfer table.</small>`;
   }
 
   /* ---------- the bag ---------- */
@@ -341,19 +341,21 @@
       <div class="sim-top" id="simTop"></div>
       <button class="sim-wind" id="simWind" data-a="wind" aria-label="Wind"></button>
       <div class="sim-bot" id="simBot">
-        <div class="sim-info" id="simInfo"></div>
+        <div class="sim-tip" id="simTip" hidden></div>
+        <div class="sim-row1"><div class="sim-info" id="simInfo"></div><div class="sim-chips" id="simChips" role="group" aria-label="Actions"></div></div>
+        <div class="sim-cmp" id="simCmp" hidden></div>
         <div class="sim-bag" id="simBag" role="group" aria-label="Clubs"></div>
         <div class="sim-pad" id="simPad" role="button" aria-label="Swing pad: drag down, then flick up">
-          <div class="sim-meter"><i></i><b style="left:${50 / SL.MAX_POWER}%"></b><b style="left:${75 / SL.MAX_POWER}%"></b><b class="full" style="left:${100 / SL.MAX_POWER}%"></b></div>
-          <div class="sim-padtxt"></div>
+          <div class="sim-meter"><i></i><b style="left:${50 / SL.MAX_POWER}%"></b><b style="left:${75 / SL.MAX_POWER}%"></b><b class="full" style="left:${100 / SL.MAX_POWER}%"></b><span class="sim-padtxt"></span></div>
         </div>
       </div>
       <div class="sim-card" id="simCard" hidden></div>`;
     document.querySelector(".mapwrap").appendChild(root);
-    topEl = root.querySelector("#simTop"); windEl = root.querySelector("#simWind"); infoEl = root.querySelector("#simInfo"); bagEl = root.querySelector("#simBag");
+    topEl = root.querySelector("#simTop"); windEl = root.querySelector("#simWind"); infoEl = root.querySelector("#simInfo"); chipsEl = root.querySelector("#simChips"); cmpEl = root.querySelector("#simCmp"); tipEl = root.querySelector("#simTip"); bagEl = root.querySelector("#simBag");
     padEl = root.querySelector("#simPad"); meterEl = padEl.querySelector(".sim-meter i"); padTxt = padEl.querySelector(".sim-padtxt");
     cardEl = root.querySelector("#simCard");
     root.addEventListener("click", onClick);
+    tipEl.addEventListener("click", toggleTip);
     padEl.addEventListener("pointerdown", padDown);
     padEl.addEventListener("pointermove", padMove);
     padEl.addEventListener("pointerup", padUp);
@@ -377,31 +379,46 @@
       <button data-a="next" aria-label="Next hole">›</button>
       <div class="sim-score"><b>${sc.k ? fmtDiff(sc.s - sc.p) : "E"}</b><span>${sc.k ? "thru " + sc.k : "practice"}</span></div>
       <button data-a="card" class="sim-sm">Card</button>`;
-    // What the ball is sitting in, how far it is, and any undo.
+    // The sheet never changes height: one info line (lie, distance, a short note; the rest on tap), one row of
+    // action chips that scrolls sideways, the bag, the pad. Long text goes to the tip that floats over the map.
     const lie = curLie(), f = club && club !== "Putter" ? factor() : null;
+    const chips = [], tip = [];
     let info;
     if (d.done) {
       const s = SL.holeStrokes(d);
-      info = `<span class="sim-msg">${d.pickedUp ? "Picked up at " + s : s + " · " + esc(scoreName(s, h.par))}</span><button data-a="replay" class="sim-sm">Replay hole</button>`;
+      info = `<span class="sim-msg">${d.pickedUp ? "Picked up at " + s : s + " · " + esc(scoreName(s, h.par))}</span>`;
+      chips.push(`<button data-a="replay" class="sim-sm sim-chip">Replay hole</button>`);
     } else if (onGreen()) {
       const ft = Math.round(meters(ballPos(), pin()) / SL.FT), gr = GREEN_GRID(n);
       info = `<span class="lie lie-green">Green</span><span class="sim-msg"><b>${ft} ft</b> putt${gr ? "" : " · no slope data, plays flat"}</span>`;
-      if (read && read.c) info += `<span class="sim-read">${read.c.why ? esc(read.c.why) : esc(read.c.aimShort || read.c.aim) + " · like " + readPlaysFt() + " ft"}</span>`;
+      tip.push(`Green: ${ft} ft putt${gr ? "" : ", no slope data, plays flat"}.`);
+      if (read && read.c) {
+        const rt = read.c.why ? read.c.why : (read.c.aimShort || read.c.aim) + " · like " + readPlaysFt() + " ft";
+        chips.push(`<button data-a="tip" class="sim-chip sim-readchip">${esc(rt)}</button>`); tip.push("Caddy read: " + rt);
+      }
     } else {
       const k = lie.k === "tee" ? "fairway" : lie.k;
       const pl = fromPlan && samePlan(planFor(n), { club, aim }) ? " · 📌 your plan" : "";
       info = `<span class="lie lie-${esc(k)}">${esc(lie.label)}</span><span class="sim-msg"><b>${toPinYds()}</b> to pin${f && f.note ? " · " + esc(f.note) : ""}${pl}</span>`;
-      if (canCompare()) info += `<button data-a="which" class="sim-sm" title="Play the tee shot ${CMP_N} times with 2–3 clubs">Which club?</button>`;
+      tip.push(`${lie.label}: ${toPinYds()} to the pin${f && f.note ? ". " + f.note : ""}${pl}`);
+      if (canCompare()) chips.push(`<button data-a="which" class="sim-sm sim-chip" title="Play the tee shot ${CMP_N} times with 2–3 clubs">Which club?</button>`);
     }
-    if (d.shots.length && !busy) info += `<button data-a="mull" class="sim-sm" title="Take the last shot back">↶ Mulligan</button>`;
-    if (d.shots.length === 1 && !d.done && !busy && teeShot()) info += planBtn();
     const wl = windLine();
     if (wl) {
       const dr = SL.windEffect({ ...holeWind(), gust: null, brg: shotBrg(), club, carry: clubYds(club) * bag()[club].cf }).drift;
-      info += `<span class="sim-wl"><span>${esc(wl)}</span>${Math.abs(dr) >= 3 && !d.done ? (windAimed() ? `<button class="sim-sm sim-saved" disabled>✓ wind aim</button>` : `<button data-a="windaim" class="sim-sm" title="Move the target to allow for the wind">Wind aim</button>`) : ""}</span>`;
+      tip.push(wl);
+      chips.push(Math.abs(dr) >= 3 && !d.done ? (windAimed() ? `<button class="sim-sm sim-chip sim-saved" disabled>✓ wind aim</button>` : `<button data-a="windaim" class="sim-sm sim-chip" title="Move the target to allow for the wind">Wind aim</button>`) : "");
+      chips.push(`<button data-a="tip" class="sim-chip sim-windchip">${esc(wl)}</button>`);
     }
-    info += cmpHTML();
-    infoEl.innerHTML = info;
+    if (d.shots.length === 1 && !d.done && !busy && teeShot()) chips.push(planBtn());
+    if (d.shots.length && !busy) chips.push(`<button data-a="mull" class="sim-sm sim-chip" title="Take the last shot back">↶ Mulligan</button>`);
+    const cmpH = cmpHTML();
+    infoEl.innerHTML = `<button data-a="tip" class="sim-line" aria-label="Show the full note">${info}</button>`;
+    chipsEl.innerHTML = chips.join("");
+    cmpEl.innerHTML = cmpH; cmpEl.hidden = !cmpH;
+    root.querySelector("#simBot").classList.toggle("cmpon", !!cmpH);   // the averages take the chips' and the bag's place
+    tipText = tip.map(t => `<p>${esc(t)}</p>`).join("");
+    if (tipEl.hidden === false) { if (tipText) tipEl.innerHTML = tipText; else tipEl.hidden = true; }
     // The bag, or the putter and green speed on the green.
     if (d.done) bagEl.innerHTML = "";
     else if (onGreen()) {
@@ -436,6 +453,13 @@
     padEl.classList.remove("over");
     padTxt.textContent = H().done ? "Hole finished" : busy ? "…" :
       onGreen() ? "Drag down for pace, flick up to putt" : "Drag down to swing back, then flick up";
+  }
+  let tipText = "", tipTimer = 0;
+  function toggleTip() {
+    clearTimeout(tipTimer);
+    if (!tipEl.hidden || !tipText) { tipEl.hidden = true; return; }
+    tipEl.innerHTML = tipText; tipEl.hidden = false;
+    tipTimer = setTimeout(() => { tipEl.hidden = true; }, 8000);
   }
   let lastTop = -1, lastBot = -1;
   function layout() {
@@ -752,7 +776,7 @@
     const t = e.target.closest("button, td[data-hole]"); if (!t) return;
     if (t.dataset.hole) { goHole(+t.dataset.hole); return; }
     if (busy && t.dataset.a !== "exit") return;
-    if (t.dataset.c) { club = t.dataset.c; if (!aimSet) aimFor(club); paint(); return; }
+    if (t.dataset.c) { club = t.dataset.c; cmp = null; if (!aimSet) aimFor(club); paint(); return; }
     switch (t.dataset.a) {
       case "exit": close(); break;
       case "prev": goHole(n - 1); break;
@@ -785,6 +809,8 @@
       case "read": showRead(); break;
       case "plan": savePlan(); break;
       case "which": compare(); break;
+      case "cmpx": cmp = null; paint(); break;
+      case "tip": toggleTip(); break;
     }
   }
   // What the caddy's read plays like, in whole feet and never under 1 (a steep downhill can round to 0).

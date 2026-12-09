@@ -87,6 +87,50 @@ async function swingCheck(page) {
   await page.waitForFunction(() => !document.querySelector("#simPad.off"), null, { timeout: 15000 }).catch(() => {});
   return probs;
 }
+
+/** The practice round's bottom sheet must not change height between shots, and must leave the map most of the screen.
+    Plays through the states that used to make it grow: the tee (wind line, Which club?), a rough lie after one shot (long
+    note, Save as my plan, Mulligan), the green with the caddy's read, Which club? open, and the hole finished.
+    Each state is seeded into localStorage and the page reloaded, so it doesn't depend on a lucky swing. */
+const MAP_SHARE = 0.60;   // of the viewport height, iPhone 15 portrait
+async function sheetCheck(page, tag) {
+  const probs = [], seen = [];
+  const url = page.url();
+  const seed = kind => page.evaluate(kind => {
+    const line = HOLES[1].line, a = line[0], b = line[line.length - 1];
+    const at = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const shot = (to, k, lie, x) => ({ club: "Driver", from: a, to, k, lie, own: true, pen: 0, aim: at(0.5), total: 230, ...x });
+    const shots = kind === "rough" ? [shot(at(0.6), "rough", "Rough")]
+      : kind === "green" || kind === "done" ? [shot(at(0.55), "fairway", "Fairway"), { club: "7i", from: at(0.55), to: at(0.97), k: "green", lie: "Green", own: true, pen: 0 }] : [];
+    if (kind === "done") shots.push({ club: "Putter", from: at(0.97), to: b, k: "green", lie: "Green", own: true, pen: 0, holed: true });
+    localStorage.setItem(`golf.${COURSE_ID}.sim.v1`, JSON.stringify({ cur: "t", rounds: [{ id: "t", date: "2026-01-01", hole: 1, holes: { 1: { shots, done: kind === "done" } } }] }));
+    localStorage.setItem(`golf.${COURSE_ID}.wind.v1`, JSON.stringify({ mode: "manual", manual: { mph: 14, from: 300, gust: null } }));   // the wind line and Wind aim chip: the worst case
+  }, kind);
+  const steps = [
+    ["tee", "tee", async () => {}],
+    ["rough-after-shot", "rough", async () => {}],
+    ["green-caddy-read", "green", async () => { await page.click("[data-a=read]"); await page.waitForTimeout(800); }],
+    ["which-club-open", "tee", async () => { await page.click("[data-a=which]"); await page.waitForSelector(".sim-cmpc.best", { timeout: 60000 }); }],
+    ["hole-finished", "done", async () => {}],
+  ];
+  for (const [name, kind, act] of steps) {
+    await seed(kind);
+    page.leaving = true;
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await ready(page); await page.waitForSelector("#simPad"); await page.waitForTimeout(1500);
+    page.leaving = false;
+    await act();
+    await page.waitForTimeout(300);
+    const m = await page.evaluate(() => ({ map: document.getElementById("map").getBoundingClientRect().height, bot: document.getElementById("simBot").getBoundingClientRect().height, vh: innerHeight }));
+    seen.push({ name, ...m });
+    await page.screenshot({ path: path.join(SHOTS, `${tag}-sheet-${name}.png`) });
+    if (page.phoneName === "iPhone 15" && m.map < MAP_SHARE * m.vh) probs.push(`${name}: the map is ${Math.round(m.map)}px, ${Math.round(100 * m.map / m.vh)}% of the ${m.vh}px screen; want at least ${MAP_SHARE * 100}%`);
+  }
+  const h0 = seen[0].bot;
+  seen.forEach(s => { if (Math.abs(s.bot - h0) > 1) probs.push(`the sheet is ${Math.round(s.bot)}px at "${s.name}" but ${Math.round(h0)}px at "${seen[0].name}": it must not change height`); });
+  console.log(`     sheet ${seen.map(s => `${s.name} ${Math.round(s.bot)}px/map ${Math.round(100 * s.map / s.vh)}%`).join(" · ")}`);
+  return probs;
+}
 const STATES = [
   { name: "play-fresh", url: "", run: async () => {} },
   { name: "play-midround", url: "", run: midRound },
@@ -99,6 +143,7 @@ const STATES = [
     await p.evaluate(() => { const i = document.getElementById("rName"); i.value = "Saturday morning with Dad and the whole crew"; i.dispatchEvent(new Event("input")); }); } },
   { name: "practice-round", url: "?sim=1", run: async () => {} },
   { name: "practice-swing", url: "?sim=1", run: async p => { await p.waitForTimeout(1500); return swingCheck(p); } },
+  { name: "practice-sheet", url: "?sim=1", run: async (p, tag) => sheetCheck(p, tag) },
   { name: "spooky-brook-map", url: "?course=spooky-brook", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "grassy-hill-map", url: "?course=grassy-hill", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "group-page", url: "group/", run: async () => {}, plain: true },
@@ -148,13 +193,14 @@ async function measure(page) {
         const ctx = await phoneContext(browser, dev);
         const page = await ctx.newPage();
         const errors = [];
-        page.on("pageerror", e => errors.push(e.message));
+        page.on("pageerror", e => { if (!page.leaving) errors.push(e.message); });   // (not the map workers WebKit aborts when a state reloads the page on purpose)
         const tag = `${engineName} · ${phone}${scheme === "dark" ? " · dark" : ""} · ${st.name}`;
         let res, extra = [];
         try {
           await page.goto(base + st.url, { waitUntil: "domcontentloaded" });
           if (!st.plain) await ready(page);
-          extra = (await st.run(page)) || [];
+          page.phoneName = phone;
+          extra = (await st.run(page, `${engineName}-${phone.replace(/\s+/g, "-")}${scheme === "dark" ? "-dark" : ""}`)) || [];
           await page.waitForTimeout(400);   // let renders and transitions settle
           res = await measure(page);
           const want = dev.viewport.width;

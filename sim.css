@@ -28,31 +28,46 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
   #sim button.sim-sm { padding: 0 8px; }
 }
 
-#sim .sim-bot { bottom: 0; border-top: 1px solid var(--line); display: grid; gap: 6px;
-  padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
-#sim .sim-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 40px; max-width: 640px; width: 100%; margin: 0 auto; }
-#sim .sim-info .sim-msg { flex: 1; font-size: 15px; min-width: 0; }
-#sim .sim-info .sim-msg b { font-size: 18px; }
-/* Wide enough to read before the buttons beside it wrap to their own line (a 320 px phone). */
-#sim .sim-info .sim-msg { flex: 1 1 150px; }
-#sim .sim-info button.sim-sm { white-space: nowrap; }
+/* The sheet has one fixed height, whatever the shot: info + chips row (40) / bag (40) / pad (100). Nothing in it
+   wraps or appears; text that doesn't fit is cut with an ellipsis and shown in full on tap (the tip, which floats over
+   the map). The "Which club?" averages take the place of the chips row and the bag while shown. */
+#sim .sim-bot { bottom: 0; border-top: 1px solid var(--line); display: grid; gap: 3px; box-sizing: border-box;
+  padding: 4px max(8px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
+#sim .sim-row1 { display: flex; align-items: center; gap: 6px; height: 40px; min-width: 0; max-width: 640px; width: 100%; margin: 0 auto; }
+#sim .sim-info { flex: 0 1 auto; max-width: 52%; min-width: 0; height: 40px; }
+#sim button.sim-line { display: flex; align-items: center; gap: 6px; width: 100%; height: 40px; min-height: 40px; padding: 0 2px; border: 0; background: transparent; text-align: left; font-weight: 400; color: var(--ink); }
+#sim .sim-line .sim-msg { flex: 0 1 auto; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sim .sim-line .sim-msg b { font-size: 17px; }
+#sim .sim-chips { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; height: 40px; }
+#sim .sim-chips::-webkit-scrollbar { display: none; }
+#sim button.sim-chip { flex: 0 0 auto; min-height: 40px; height: 40px; padding: 0 12px; font-size: 14px; font-weight: 600; white-space: nowrap; border-radius: 20px; }
+#sim .sim-chip.sim-readchip, #sim .sim-chip.sim-windchip { max-width: 190px; overflow: hidden; text-overflow: ellipsis; background: var(--chip); border-left: 4px solid var(--shot); font-weight: 600; }
+#sim .sim-chip.sim-windchip { border-left-color: var(--accent); }
 #sim button.sim-saved { opacity: .75; }
-/* "Which club?": the averages, each a button that picks that club. */
-#sim .sim-cmp { flex: 1 1 100%; min-width: 0; background: var(--chip); border-left: 4px solid var(--shot); border-radius: 8px; padding: 6px 8px; display: grid; gap: 4px; }
-#sim .sim-cmprow { display: flex; flex-wrap: wrap; gap: 6px; }
-#sim .sim-cmpc { min-height: 36px; padding: 0 10px; font-size: 14px; white-space: nowrap; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
+/* The full text, over the map just above the sheet; tap it to close. It never changes the sheet's height. */
+#sim .sim-tip { position: absolute; left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: 100%; margin: 0 auto 6px; max-width: 624px; z-index: 9;
+  background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 6px 10px; font-size: 14px; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+#sim .sim-tip[hidden] { display: none; }
+#sim .sim-tip p { margin: 2px 0; }
+/* "Which club?": the averages, each a button that picks that club. Same height as the chips row plus the bag. */
+#sim .sim-cmp { height: 83px; box-sizing: border-box; min-width: 0; max-width: 640px; width: 100%; margin: 0 auto; background: var(--chip); border-left: 4px solid var(--shot); border-radius: 8px; padding: 2px 6px; display: grid; grid-template-rows: 40px minmax(0, 1fr); gap: 2px; overflow: hidden; }
+#sim .sim-cmp[hidden] { display: none; }
+#sim .sim-bot.cmpon .sim-row1, #sim .sim-bot.cmpon .sim-bag { display: none; }
+#sim .sim-cmphead { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#sim .sim-cmprow { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1; }
+#sim .sim-cmprow::-webkit-scrollbar { display: none; }
+#sim .sim-cmpc { flex: 0 0 auto; min-height: 40px; padding: 0 10px; font-size: 14px; white-space: nowrap; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
 #sim .sim-cmpc.best { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 #sim .sim-cmpc.wait { color: var(--muted); }
-#sim .sim-cmp small { color: var(--muted); font-size: 12px; line-height: 1.3; }
+#sim .sim-cmp small { color: var(--muted); font-size: 12px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #sim .sim-plan { display: grid; gap: 4px; justify-items: center; }
 #sim .sim-plan span { color: var(--muted); font-size: 13px; }
 #sim .sc .sim-pl { font-size: 11px; font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: clip; white-space: nowrap; }
-#sim .sim-read { flex: 1 1 100%; background: var(--chip); border-left: 4px solid var(--shot); border-radius: 8px; padding: 6px 10px; font-size: 14px; font-weight: 600; }
 #sim .lie { font-size: 12px; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }   /* colours: the .lie-* rules in index.html */
 
-#sim .sim-bag { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: 640px; width: 100%; margin: 0 auto; min-height: 50px; }
+#sim .sim-bag { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-width: 640px; width: 100%; margin: 0 auto; height: 40px; }
 #sim .sim-bag::-webkit-scrollbar { display: none; }
-#sim .sim-club { flex: 0 0 auto; display: grid; place-items: center; min-width: 52px; min-height: 50px; padding: 2px 8px; line-height: 1.1; border-radius: 10px; }
+#sim .sim-club { flex: 0 0 auto; display: grid; place-items: center; min-width: 52px; min-height: 40px; height: 40px; padding: 0 8px; line-height: 1.1; border-radius: 10px; }
 #sim .sim-club b { font-size: 15px; }
 #sim .sim-club span { font-size: 12px; color: var(--muted); }
 #sim .sim-club.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); opacity: 1; }
@@ -61,17 +76,20 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
 #sim .sim-bagmode { background: transparent; border-style: dashed; }
 
 /* The swing pad: drag down from anywhere on it, then flick up. touch-action: none keeps the page still. */
-#sim .sim-pad { position: relative; height: 132px; max-width: 640px; width: 100%; margin: 0 auto; border-radius: 14px; touch-action: none; user-select: none; -webkit-user-select: none;
-  background: repeating-linear-gradient(180deg, var(--chip) 0 22px, transparent 22px 23px), var(--chip); border: 1px solid var(--line); cursor: ns-resize;
-  display: grid; place-items: center; }
-#sim .sim-pad.off { opacity: .45; pointer-events: none; }
-#sim .sim-meter { position: absolute; left: 12px; right: 12px; top: 10px; height: 12px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
-#sim .sim-meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent); }
-#sim .sim-pad.over .sim-meter i { background: var(--pen); }
+#sim .sim-pad { position: relative; height: 100px; max-width: 640px; width: 100%; margin: 0 auto; border-radius: 14px; touch-action: none; user-select: none; -webkit-user-select: none;
+  background: repeating-linear-gradient(180deg, var(--chip) 0 22px, transparent 22px 23px), var(--chip); border: 1px solid var(--line); cursor: ns-resize; }
+/* Off (ball in flight, hole finished): dim the look, not the text, so the readout keeps its contrast. */
+#sim .sim-pad.off { pointer-events: none; background: var(--chip); }
+#sim .sim-pad.off::after { opacity: .2; }
+#sim .sim-pad.off .sim-padtxt { color: var(--muted); }
+#sim .sim-pad::after { content: "⇣  ⇡"; position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 24px; letter-spacing: 8px; opacity: .5; pointer-events: none; }
+/* The readout lives inside the meter: the fill is a tint behind the text, so the text stays readable at any power. */
+#sim .sim-meter { position: absolute; left: 10px; right: 10px; top: 10px; height: 38px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+#sim .sim-meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: color-mix(in srgb, var(--accent) 38%, transparent); }
+#sim .sim-pad.over .sim-meter i { background: color-mix(in srgb, var(--pen) 38%, transparent); }
 #sim .sim-meter b { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); opacity: .6; }
 #sim .sim-meter b.full { width: 2px; opacity: 1; background: var(--ink); }
-#sim .sim-padtxt { font-size: 15px; font-weight: 600; color: var(--muted); text-align: center; padding: 22px 12px 0; pointer-events: none; }
-#sim .sim-padtxt::before { content: "⇣  ⇡"; display: block; font-size: 22px; letter-spacing: 6px; opacity: .55; }
+#sim .sim-padtxt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1.15; font-weight: 600; color: var(--ink); text-align: center; padding: 0 8px; pointer-events: none; overflow: hidden; }
 
 /* The card over the map: hole finished, or the practice scorecard. */
 #sim .sim-card { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; background: rgba(10,12,9,.45); padding: 16px; }
@@ -121,6 +139,3 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
 #sim .sim-wsum { text-align: left; line-height: 1.35; }
 #sim .sim-wnote { color: var(--muted); font-size: 12px; line-height: 1.35; margin: 0; }
 #sim .sim-wnote.warn { color: var(--pen); font-weight: 600; }
-/* The caddy's wind line, with the Wind aim button beside it. */
-#sim .sim-wl { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--chip); border-left: 4px solid var(--accent); border-radius: 8px; padding: 4px 6px 4px 10px; font-size: 14px; font-weight: 600; }
-#sim .sim-wl > span { flex: 1 1 auto; min-width: 0; line-height: 1.3; }
