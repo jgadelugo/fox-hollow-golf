@@ -69,7 +69,7 @@
   function loadWind() {
     const s = lsGet(WIND_KEY, null) || {};
     return { mode: ["off", "manual", "forecast"].includes(s.mode) ? s.mode : "off", manual: s.manual || { mph: 10, from: 270, gust: null },
-      expo: s.expo > 0 ? s.expo : SL.EXPOSURE, date: s.date || today(), tee: s.tee || "08:00", forecasts: s.forecasts || {}, fetchedAt: s.fetchedAt || null };
+      expo: s.expo > 0 ? s.expo : SL.EXPOSURE, date: s.date && s.date >= today() ? s.date : today(), tee: s.tee || "08:00", forecasts: s.forecasts || {}, fetchedAt: s.fetchedAt || null };
   }
   function saveWind() {
     // Forecasts for days gone by are no use: keep today and later.
@@ -492,13 +492,57 @@
       <p class="sim-k sim-wsum" id="simWsum">${windSummary()}</p>
       <div class="sim-row"><button data-a="close" class="primary">Done</button></div></div>`;
   }
-  function forecastForm() { return ""; }                 // step 2
+  const addDays = (d, k) => { const t = new Date(d + "T12:00:00"); t.setDate(t.getDate() + k); return t.toISOString().slice(0, 10); };
+  const daysAhead = d => Math.round((new Date(d + "T12:00:00") - new Date(today() + "T12:00:00")) / 864e5);
+  const atTime = ms => new Date(ms).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+  function forecastForm() {
+    return `<label>Date <input type="date" data-w="date" min="${today()}" max="${addDays(today(), 15)}" value="${esc(ws.date)}"></label>
+      <label>Tee time <input type="time" data-w="tee" value="${esc(ws.tee)}"></label>
+      <button data-a="getfc" class="sim-sm" ${fcBusy ? "disabled" : ""}>${fcBusy ? "Getting…" : ws.forecasts[ws.date] ? "Refresh forecast" : "Get forecast"}</button>
+      <p class="sim-wnote" id="simFcNote">${fcNote()}</p>`;
+  }
+  /** What the forecast on show is: when it was fetched, how far out the day is, and the warnings. */
+  function fcNote() {
+    const fc = ws.forecasts[ws.date], ahead = daysAhead(ws.date);
+    const when = ahead <= 0 ? "today" : ahead === 1 ? "tomorrow" : `${ahead} days out`;
+    let t = fcMsg ? fcMsg + " " : "";
+    if (fc) {
+      t += `Forecast for ${ws.date} (${when}), fetched ${atTime(fc.fetched)}. Each hole uses the forecast hour nearest when you'd start it, about ${SL.MIN_PER_HOLE} minutes a hole from ${ws.tee}.`;
+      if (Date.now() - fc.fetched > 6 * 36e5) t += " This is an old copy: refresh it with signal.";
+    } else t += "Needs a connection once: it asks Open-Meteo for the weather at the course's location on that date, and nothing about you. It is then kept on this phone for the round.";
+    return t + (ahead > 3 ? ` <b class="sim-wnote warn">Forecasts more than 2–3 days out are unreliable.</b>` : "");
+  }
+  let fcBusy = false, fcMsg = "";
+  /** Open-Meteo hourly wind for the course on ws.date. Sends the course centre and the date, nothing else. */
+  async function getForecast() {
+    if (fcBusy) return;
+    const date = ws.date, ahead = daysAhead(date);
+    if (ahead < 0 || ahead > 15) { fcMsg = "Pick a date from today to 15 days ahead."; renderCard(true); return; }
+    const c = (window.COURSE_LIST || []).find(x => x.id === COURSE_ID), ctr = (c && c.center) || HOLES[1].line[0];
+    const url = "https://api.open-meteo.com/v1/forecast?latitude=" + ctr[1].toFixed(3) + "&longitude=" + ctr[0].toFixed(3)
+      + "&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=mph&timezone=auto&start_date=" + date + "&end_date=" + date;
+    fcBusy = true; fcMsg = "Getting the forecast…"; renderCard(true);
+    try {
+      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 12000);
+      const r = await fetch(url, { signal: ctl.signal, referrerPolicy: "no-referrer", credentials: "omit" });
+      clearTimeout(to);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const hours = SL.parseForecast(await r.json());
+      if (hours.length < 12) throw new Error("no hourly data");
+      ws.forecasts[date] = { fetched: Date.now(), hours };
+      fcMsg = "";
+      saveWind(); windChanged();
+    } catch (e) {
+      fcMsg = ws.forecasts[date] ? "Couldn't reach the forecast (are you offline?). Keeping the copy you have." : "Couldn't get the forecast (are you offline?). You can still type the wind in.";
+    }
+    fcBusy = false; if (card === "wind") renderCard(true);
+  }
   function windSummary() {
     const w = holeWind();
     if (ws.mode === "off") return "No wind: the ball flies as it does on a calm day.";
     if (!w) return ws.mode === "forecast" ? "No forecast yet for this date." : "Calm: no wind at this speed.";
     const g = w.rawGust ? `, gusts ${Math.round(w.rawGust)}` : "";
-    return `${ws.mode === "forecast" ? "Forecast" : "Typed in"}: ${Math.round(w.rawMph)} mph${g} ${sayFrom(w.from)} at 10 m up in the open. You play in ${Math.round(w.expo * 100)}% of it (trees and hills): playing as ${Math.round(w.mph)} mph here. Winds are always given as the direction they blow from.`;
+    return `${ws.mode === "forecast" ? "Forecast, hole " + n + " (" + (w.time || "").slice(11) + " hour)" : "Typed in"}: ${Math.round(w.rawMph)} mph${g} ${sayFrom(w.from)} at 10 m up in the open. You play in ${Math.round(w.expo * 100)}% of it (trees and hills): playing as ${Math.round(w.mph)} mph here. Winds are always given as the direction they blow from.`;
   }
   function onWindInput(e) {
     const t = e.target.closest("[data-w]"); if (!t || card !== "wind") return;
@@ -510,7 +554,14 @@
     else { windExtra(k, t); return; }
     windChanged();
   }
-  function windExtra() {}                                // step 2
+  function windExtra(k, t) {
+    if (k === "date") { if (!t.value) return; ws.date = t.value; fcMsg = ""; }
+    else if (k === "tee") { if (!t.value) return; ws.tee = t.value; }
+    else return;
+    windChanged();
+    const note = document.getElementById("simFcNote"); if (note) note.innerHTML = fcNote();
+    const b = cardEl.querySelector('[data-a="getfc"]'); if (b && !fcBusy) b.textContent = ws.forecasts[ws.date] ? "Refresh forecast" : "Get forecast";
+  }
   function windChanged() {
     saveWind();
     const sum = document.getElementById("simWsum"); if (sum) sum.textContent = windSummary();
@@ -670,7 +721,8 @@
       case "nexthole": goHole(n + 1); break;
       case "card": card = card === "round" ? null : "round"; renderCard(); break;
       case "wind": card = card === "wind" ? null : "wind"; renderCard(true); break;
-      case "windmode": ws.mode = t.dataset.v; windChanged(); renderCard(true); break;
+      case "windmode": ws.mode = t.dataset.v; windChanged(); renderCard(true); if (ws.mode === "forecast" && !ws.forecasts[ws.date]) getForecast(); break;
+      case "getfc": getForecast(); break;
       case "round": card = "round"; renderCard(); break;
       case "close": card = null; renderCard(); break;
       case "replay": rnd.holes[n] = { shots: [], done: false }; save(); card = null; setup(); paint(); camera(true); toast(`Hole ${n} again, from the tee`); break;

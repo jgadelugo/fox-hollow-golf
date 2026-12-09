@@ -457,7 +457,7 @@
     const fc = ws.forecasts && ws.forecasts[forecastDay || ws.date];
     if (forecastDay || ws.mode === "forecast") { if (fc && fc.hours) { raw = holeWind(fc.hours, ws.tee, n); src = "forecast"; } }
     else if (ws.mode === "manual" && ws.manual) { raw = ws.manual; src = "typed"; }
-    if (!raw || !(raw.mph > 0)) return null;
+    if (!raw || !(raw.mph * expo >= 0.5)) return null;      // under half a mph is calm
     const rg = raw.gust > raw.mph ? raw.gust : null;
     return { mph: raw.mph * expo, gust: rg ? rg * expo : null, from: raw.from, rawMph: raw.mph, rawGust: rg, expo, src, time: raw.time || null };
   }
