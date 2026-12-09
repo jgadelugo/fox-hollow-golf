@@ -15,22 +15,22 @@ Colour column says where the player colour goes. The rest of each character keep
 | id | Name | Look | Player colour on | Bio |
 |---|---|---|---|---|
 | `classic` (default) | Classic | The current golfer: white cap, plain shirt. | Shirt | Plain shirt, white cap, no nonsense. Has never lost a ball. (Has lost forty.) |
-| `robin` | Robin Hood | Green pointed cap, feather, tunic, quiver behind the shoulder. | Tunic and feather | Takes from the rough and gives to the green. Never misses what he aims at. Aims at the wrong thing. |
+| `robin` | Robin Hood | Tall bow on the back, big pointed green cap with a long feather, short tunic over green tights. | Tunic and feather | Takes from the rough and gives to the green. Never misses what he aims at. Aims at the wrong thing. |
 | `knight` | Sir Putt-a-Lot | Grey armour, round visor helmet, plume. | Tabard and plume | Sworn to defend the fairway. Hates dragons and bunkers equally. |
 | `pirate` | Captain Bogey | Tricorn with skull, eyepatch, big beard, peg leg, striped shirt. | Shirt and hat band | Buried treasure by the 7th. Lost the map, and the fairway. |
-| `yeti` | Yeti | Big white fluffy shape, blue face, fangs, big feet. | Scarf | Drives it a mile. The mile is mostly snow. Wears a scarf because manners. |
+| `yeti` | Yeti | Big blue-grey fluffy shape, dark face, fangs, big feet. | Wide diagonal sash and headband | Drives it a mile. The mile is mostly snow. Wears a sash because manners. |
 | `wizard` | Wilfred the Wise | Tall bent hat, long white beard, starry indigo robe to the ground. | Hat and belt | Casts Fade. Casts Draw. Casts doubt on your lie. (Wands are not in the bag.) |
-| `sherlock` | Sherlock Holmes | Deerstalker, pipe, shoulder cape. | Cape | Elementary: you hooked it. Deduces your lie from the grass stains on your shoes. |
-| `astro` | Astro Ace | Round helmet with dark visor, grey suit, backpack, antenna. | Chest panel, helmet ring, boots, antenna | One small step for man, one giant leap for the 3-wood. Treats gravity as a suggestion. |
-| `lumberjack` | Big Timber | Huge beard, plaid shirt, knit cap with pom-pom, axe on the back. | Plaid shirt, cap band, pom-pom | Swings like he is felling a pine. The ball has never had a chance. Neither has the tee box. |
+| `sherlock` | Sherlock Holmes | Two-peaked deerstalker, long pipe, a long bell-shaped cape that hides the legs. | Cape | Elementary: you hooked it. Deduces your lie from the grass stains on your shoes. |
+| `astro` | Astro Ace | Round helmet with dark visor, mid-grey suit, backpack, antenna. | Wide chest panel, thick belt, helmet ring, boots, antenna | One small step for man, one giant leap for the 3-wood. Treats gravity as a suggestion. |
+| `lumberjack` | Big Timber | The widest golfer: huge shoulders, a beard down the chest, knit cap with pom-pom, big axe on the back. | Plaid shirt, cap band, pom-pom | Swings like he is felling a pine. The ball has never had a chance. Neither has the tee box. |
 | `ninja` | The Silent Swing | Black hood, eye slit, flying headband, sword hilt over the shoulder. | Headband, sash, sword wrap | You never see the swing. You only see the score. Leaves no divots. |
-| `hen` | Birdie the Hen | A chicken with a comb, orange legs and a sun visor. Birdie, get it. | Visor and vest | Lays an egg on every par 5. Makes birdies when she feels like it. Is the birdie. |
+| `hen` | Birdie the Hen | A brown chicken with a comb, orange legs and a sun visor. Birdie, get it. | Big belly vest and visor | Lays an egg on every par 5. Makes birdies when she feels like it. Is the birdie. |
 
 Each also has a one-line `cheer` and `sulk` text, shown with the celebration or the splash (see below). They are in `characters.js`.
 
-Silhouettes at 34 by 46 px: the hat or head shape, the width and a back prop (quiver, axe, sword, backpack, tail) are what tell them apart. Knight (plume, grey), wizard (cone and a long robe), yeti (round white blob), hen (orange legs), astronaut (round helmet) and ninja (dark with light outline) are the most distinct. Sherlock, Robin and Big Timber are closest to each other (a hat on a stick body), so each has a different back prop and hat colour.
+Silhouettes at 34 by 46 px: the hat or head shape, the width and a big back shape tell them apart. The three that used to look alike now differ in outline: Sherlock is a bell (long cape, two-peaked hat), Robin is tall and narrow with a bow curving behind him, and Big Timber is the widest, with an axe on his back. Knight (plume, grey), wizard (cone and a long robe), yeti (round blob), hen (orange legs), astronaut (round helmet) and ninja (dark with a light outline) are distinct as well.
 
-White is the weak spot for the characters that are white themselves (yeti, hen, astronaut): the white player's colour is still there but is less loud. Their dark outline keeps them readable over fairway, sand and trees.
+The yeti, hen and astronaut are no longer white (blue-grey, brown and mid-grey), so all four player colours, white included, read on their big trim.
 
 ## Public domain check (US, as of December 2026)
 
@@ -64,7 +64,7 @@ SimCharacters = {
   get(id) -> one list entry (the default for an unknown id),
   choiceFor(map, name) -> id,      // map is the parsed golf.sim.chars
   DEFAULT: "classic", STORE_KEY: "golf.sim.chars",
-  COLORS: { red, blue, yellow, white }   // preview defaults; sim.js keeps the real values
+  COLORS: { red, blue, yellow, white }   // same hexes as SimGroup.COLORS (tested)
 }
 ```
 
@@ -106,6 +106,5 @@ Short, because it is small.
 ## What I'm not sure of
 
 - Look at the real thing in the app, over real satellite tiles, on an iPhone: I could only check the preview page in a desktop browser, not WebKit.
-- The astronaut, yeti and hen are white characters, so the white player's colour is quiet on them. If that matters, give those three a coloured vest or trim.
-- Colour values for the four players are placeholders in `SimCharacters.COLORS`. Use the real ones from `sim.js` when wiring.
+- `SimCharacters.COLORS` equals the real player colours in `sim-group.js`; a test keeps them in step.
 - Big Timber is not named Paul Bunyan on purpose (see above).

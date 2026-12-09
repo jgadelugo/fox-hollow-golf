@@ -41,3 +41,9 @@ test("choiceFor reads the saved map by lower-case trimmed name", () => {
 test("public-domain characters name a source", () => {
   SC.list.filter(c => c.kind === "pd").forEach(c => assert.ok(c.pd && /^https:/.test(c.pd.source), c.id));
 });
+
+test("COLORS stay in step with the real player colours in sim-group.js, in order", () => {
+  const real = require("../sim-group.js").COLORS;
+  assert.deepStrictEqual(Object.values(SC.COLORS), real.map(c => c.hex));
+  assert.deepStrictEqual(Object.keys(SC.COLORS), real.map(c => c.id));
+});

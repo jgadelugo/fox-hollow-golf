@@ -48,13 +48,13 @@
     { id: "robin", name: "Robin Hood", kind: "folklore",
       bio: "Takes from the rough and gives to the green. Never misses what he aims at. Aims at the wrong thing.",
       cheer: "Splits the pin. Obviously.", sulk: "Blames the bowstring.",
-      body: c => `<path d="M20 13 L24.5 4.6" stroke="${INK}" stroke-width="4" stroke-linecap="round"/><path d="M20 13 L24.5 4.6" stroke="#7a5430" stroke-width="2.4" stroke-linecap="round"/>` +
-        `<path d="M24.6 6.4 l1.8-3.4 M23.2 5.6 l-.4-3.6" stroke="#f1ead0" stroke-width="1.2" stroke-linecap="round"/>` +
+      // Silhouette: a tall bow on the back, a short tunic over bare green tights, a big pointed cap with a long feather.
+      body: c => `<path d="M7.6 4 Q-1.4 22 7.6 40" stroke="${INK}" stroke-width="3.6" fill="none" stroke-linecap="round"/><path d="M7.6 4 Q-1.4 22 7.6 40" stroke="#8a5a2c" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M7.6 4 L7.6 40" stroke="#f1ead0" stroke-width=".7"/>` +
         legs("#3c8a3f") +
-        `<path d="M8.5 14 Q15 12.4 21.5 14 L23.2 27.4 L6.8 27.4 Z" fill="${c}"${o()}/><path d="M8.2 21.2 h13.6" stroke="#5b3d1e" stroke-width="2"/>` +
-        `<circle cx="15" cy="9" r="4.6" fill="${SKIN}"${o(.7)}/>` +
-        `<path d="M10 8.4 Q10.4 3.3 15.4 3.4 Q20 3.8 25.4 2.4 Q21.6 5 20.2 8.4 Z" fill="#3f8f3f"${o(.8)}/>` +
-        `<path d="M16 3.8 Q18 .4 22.8 1.2 Q19.6 1.8 18 4.4Z" fill="${c}"${o(.6)}/>` },
+        `<path d="M9 14 Q15 12.4 21 14 L22 24.6 L8 24.6 Z" fill="${c}"${o()}/><path d="M8.2 20.4 h13.6" stroke="#5b3d1e" stroke-width="2"/><path d="M8 24.6 l1.4 2.4 1.4-2.4 1.4 2.4 1.4-2.4 1.4 2.4 1.4-2.4 1.4 2.4 1.4-2.4 1.4 2.4 1.4-2.4" stroke="${INK}" stroke-width=".7" fill="${c}"/>` +
+        `<circle cx="15" cy="9.4" r="4.4" fill="${SKIN}"${o(.7)}/>` +
+        `<path d="M9.6 9 Q9.6 2.6 17 1.6 L27.4 .8 Q22 3.4 20.6 9 Z" fill="#3f8f3f"${o(.8)}/>` +
+        `<path d="M14.4 3 Q17 -.2 21.6 .6 Q26.4 1.4 28.4 6.4 Q24.4 3.4 20.2 3.6 Q17.4 3.8 15.6 5.4Z" fill="${c}"${o(.6)}/>` },
 
     { id: "knight", name: "Sir Putt-a-Lot", kind: "original",
       bio: "Sworn to defend the fairway. Hates dragons and bunkers equally.",
@@ -78,14 +78,16 @@
         `<path d="M9.6 6.6 Q15 4.4 20.4 6.6" stroke="${c}" stroke-width="1.5" fill="none"/><circle cx="15" cy="3.6" r="1.3" fill="#fff"/>` },
 
     { id: "yeti", name: "Yeti", kind: "folklore",
-      bio: "Drives it a mile. The mile is mostly snow. Wears a scarf because manners.",
+      bio: "Drives it a mile. The mile is mostly snow. Wears a sash because manners.",
       cheer: "Roars. A bird falls out of a tree.", sulk: "Melts a little.",
-      arm: "#eaf3fa",
-      body: c => `<ellipse cx="10.4" cy="41" rx="5" ry="3" fill="#cfe0ee"${o()}/><ellipse cx="20" cy="41" rx="5" ry="3" fill="#cfe0ee"${o()}/>` +
-        blob([[15, 23, 9.2], [7.4, 19.5, 3.8], [22.6, 19.5, 3.8], [10, 31, 4.2], [20, 31, 4.2], [15, 10.4, 6.6], [8.6, 5, 2.4], [21.4, 5, 2.4]], "#eaf3fa") +
-        `<ellipse cx="15" cy="10.8" rx="4.4" ry="4" fill="#5e7a96"/><circle cx="13.1" cy="9.8" r="1.2" fill="#fff"/><circle cx="16.9" cy="9.8" r="1.2" fill="#fff"/><circle cx="13.3" cy="9.9" r=".6" fill="${INK}"/><circle cx="17.1" cy="9.9" r=".6" fill="${INK}"/>` +
+      arm: "#a9bdd0",
+      // Mid blue-grey fur (not white), so every player colour reads: a big sash, a scarf and a headband.
+      body: c => `<ellipse cx="10.4" cy="41" rx="5" ry="3" fill="#8ea6bc"${o()}/><ellipse cx="20" cy="41" rx="5" ry="3" fill="#8ea6bc"${o()}/>` +
+        blob([[15, 23, 9.2], [7.4, 19.5, 3.8], [22.6, 19.5, 3.8], [10, 31, 4.2], [20, 31, 4.2], [15, 10.4, 6.6], [8.6, 5, 2.4], [21.4, 5, 2.4]], "#a9bdd0") +
+        `<path d="M21.4 16.6 L8.8 30.6" stroke="${INK}" stroke-width="6.4" stroke-linecap="round"/><path d="M21.4 16.6 L8.8 30.6" stroke="${c}" stroke-width="4.6" stroke-linecap="round"/>` +
+        `<ellipse cx="15" cy="10.8" rx="4.4" ry="4" fill="#44607c"/><circle cx="13.1" cy="9.8" r="1.2" fill="#fff"/><circle cx="16.9" cy="9.8" r="1.2" fill="#fff"/><circle cx="13.3" cy="9.9" r=".6" fill="${INK}"/><circle cx="17.1" cy="9.9" r=".6" fill="${INK}"/>` +
         `<path d="M13 12.6 h4" stroke="${INK}" stroke-width=".9"/><path d="M13.6 12.6 l.5 1.4 .5-1.4 M15.9 12.6 l.5 1.4 .5-1.4" fill="#fff"/>` +
-        `<path d="M9.2 16.4 Q15 19.6 20.8 16.4 M19 18 L21 26" stroke="${INK}" stroke-width="4.6" stroke-linecap="round" fill="none"/><path d="M9.2 16.4 Q15 19.6 20.8 16.4 M19 18 L21 26" stroke="${c}" stroke-width="3" stroke-linecap="round" fill="none"/>` },
+        `<path d="M9.2 5.6 Q15 3 20.8 5.6" stroke="${INK}" stroke-width="3.4" fill="none"/><path d="M9.2 5.6 Q15 3 20.8 5.6" stroke="${c}" stroke-width="2" fill="none"/>` },
 
     { id: "wizard", name: "Wilfred the Wise", kind: "original",
       bio: "Casts Fade. Casts Draw. Casts doubt on your lie. (Wands are not in the bag.)",
@@ -103,34 +105,36 @@
       pd: { work: "Sherlock Holmes stories, A. Conan Doyle, 1887-1927; Sidney Paget illustrations 1891-1904",
             status: "Public domain in the US (all canonical stories, since 1 Jan 2023)",
             source: "https://en.wikipedia.org/wiki/Klinger_v._Conan_Doyle_Estate,_Ltd." },
-      body: c => legs("#4a4036") +
-        `<path d="M8 14.2 Q15 11.6 22 14.2 L25 27.4 Q15 30 5 27.4 Z" fill="${c}"${o()}/><path d="M7.4 20.6 Q15 23.4 22.6 20.6" stroke="rgba(0,0,0,.35)" stroke-width="1" fill="none"/>` +
-        `<circle cx="15" cy="9" r="4.6" fill="${SKIN}"${o(.7)}/>` +
-        `<path d="M18.8 11.6 Q21.6 12.6 22.8 13.8" stroke="#5a3a20" stroke-width="1.2" fill="none" stroke-linecap="round"/><circle cx="23.5" cy="13" r="1.9" fill="#4a2f1c"${o(.6)}/>` +
-        `<rect x="8.6" y="7.2" width="2.8" height="5" rx="1.2" fill="#9c8153"${o(.6)}/><rect x="18.6" y="7.2" width="2.8" height="5" rx="1.2" fill="#9c8153"${o(.6)}/>` +
-        `<path d="M9.8 8 Q10 2.4 15 2.4 Q20 2.4 20.2 8 Z" fill="#b79a6b"${o(.8)}/><path d="M20 7.4 h4.8 q-.2 1.8 -2.2 1.8 h-2.6z" fill="#8a6f46"${o(.6)}/><circle cx="15" cy="2.4" r="1" fill="#8a6f46"/>` },
+      // Silhouette: a long bell-shaped Inverness cape that hides the legs, a two-peaked deerstalker and a long pipe.
+      body: c => `<path d="M11 36 L10 42 M19 36 L20 42" stroke="${INK}" stroke-width="5" stroke-linecap="round"/><path d="M11 36 L10 42 M19 36 L20 42" stroke="#4a4036" stroke-width="3.4" stroke-linecap="round"/>` +
+        `<path d="M8.6 14 Q15 11.6 21.4 14 L27.4 37 Q15 40.2 2.6 37 Z" fill="${c}"${o()}/><path d="M5.6 29 Q15 32.4 24.4 29" stroke="rgba(0,0,0,.35)" stroke-width="1" fill="none"/><path d="M8.8 15.6 Q15 18 21.2 15.6" stroke="rgba(0,0,0,.35)" stroke-width="1" fill="none"/>` +
+        `<circle cx="15" cy="9.2" r="4.4" fill="${SKIN}"${o(.7)}/>` +
+        `<path d="M18.6 11.6 Q22.4 11.8 25 14.6" stroke="#5a3a20" stroke-width="1.3" fill="none" stroke-linecap="round"/><path d="M23.6 14.6 h3.2 v-1.6 q-1.8-.6 -3.2 1.6z" fill="#4a2f1c"${o(.6)}/>` +
+        `<path d="M9.6 7.8 Q9.6 1.8 15 1.8 Q20.4 1.8 20.4 7.8 Z" fill="#b79a6b"${o(.8)}/><path d="M20.2 6.6 h5.6 l-.8 1.8 h-4.8z M9.8 6.6 h-5.4 l.8 1.8 h4.6z" fill="#8a6f46"${o(.6)}/><path d="M10.2 7.4 h9.6" stroke="#8a6f46" stroke-width="1"/>` },
 
     { id: "astro", name: "Astro Ace", kind: "original",
       bio: "One small step for man, one giant leap for the 3-wood. Treats gravity as a suggestion.",
       cheer: "Zero-G fist pump.", sulk: "Houston, we have a water hazard.",
-      arm: "#c3ced9",
-      body: c => `<rect x="6.2" y="14.6" width="4.6" height="11" rx="1.6" fill="#8d99a8"${o(.8)}/>` +
-        legs("#c3ced9") + `<path d="M10.1 39.6 L10 42 M19.9 39.6 L20 42" stroke="${INK}" stroke-width="5.6" stroke-linecap="round"/><path d="M10.1 39.6 L10 42 M19.9 39.6 L20 42" stroke="${c}" stroke-width="4" stroke-linecap="round"/>` +
-        `<rect x="8.5" y="14" width="13" height="16" rx="5" fill="#c3ced9"${o()}/><rect x="11.4" y="18" width="7" height="4.6" rx="1.2" fill="${c}"${o(.6)}/><path d="M9 26.4 h12" stroke="${c}" stroke-width="1.6"/>` +
+      arm: "#8d99a8",
+      // Mid-grey suit (not white) with big trim in the player colour: wide chest panel, thick belt, helmet ring, boots.
+      body: c => `<rect x="6" y="14.6" width="4.8" height="11" rx="1.6" fill="#5d6877"${o(.8)}/>` +
+        legs("#8d99a8") + `<path d="M10.1 38.6 L10 42 M19.9 38.6 L20 42" stroke="${INK}" stroke-width="5.8" stroke-linecap="round"/><path d="M10.1 38.6 L10 42 M19.9 38.6 L20 42" stroke="${c}" stroke-width="4.2" stroke-linecap="round"/>` +
+        `<rect x="8.5" y="14" width="13" height="16" rx="5" fill="#8d99a8"${o()}/><rect x="10" y="17" width="10" height="6.4" rx="1.6" fill="${c}"${o(.7)}/><path d="M8.8 26.4 h12.4" stroke="${INK}" stroke-width="4"/><path d="M8.8 26.4 h12.4" stroke="${c}" stroke-width="2.6"/>` +
         `<path d="M20.4 6 L23.2 1.4" stroke="${INK}" stroke-width="1.2" stroke-linecap="round"/><circle cx="23.3" cy="1.8" r="1.4" fill="${c}"${o(.5)}/>` +
         `<circle cx="15" cy="9.4" r="6.3" fill="#f2f6fa"${o()}/><ellipse cx="15.6" cy="9.6" rx="4.5" ry="3.7" fill="#1c2a4a"/><path d="M13.2 8 q1.3-1.3 2.8-1" stroke="#fff" stroke-width="1" fill="none" stroke-linecap="round"/>` +
-        `<path d="M9.4 14.2 Q15 17 20.6 14.2" stroke="${c}" stroke-width="2" fill="none"/>` },
+        `<path d="M9.4 14.2 Q15 17 20.6 14.2" stroke="${INK}" stroke-width="3.6" fill="none"/><path d="M9.4 14.2 Q15 17 20.6 14.2" stroke="${c}" stroke-width="2.4" fill="none"/>` },
 
     { id: "lumberjack", name: "Big Timber", kind: "folklore",
       bio: "Swings like he is felling a pine. The ball has never had a chance. Neither has the tee box.",
       cheer: "Chops the air in triumph.", sulk: "Mutters at the pond. The pond is not sorry.",
-      body: c => `<path d="M6.6 31 L8.4 8.4" stroke="${INK}" stroke-width="3.6" stroke-linecap="round"/><path d="M6.6 31 L8.4 8.4" stroke="#8a5a2c" stroke-width="2" stroke-linecap="round"/>` +
-        `<path d="M8.4 8.2 Q2.6 6.6 3 13.4 Q6 12 8.8 13Z" fill="#b8c2cc"${o(.8)}/>` +
-        legs("#2e4766") +
-        `<rect x="7.4" y="14" width="15.2" height="16.4" rx="4.4" fill="${c}"${o()}/>` +
-        `<path d="M7.8 19.4 h14.4 M7.8 25 h14.4 M12.4 14.6 v15 M17.8 14.6 v15" stroke="rgba(10,10,20,.4)" stroke-width="1.3"/><path d="M7.8 28 h14.4" stroke="${INK}" stroke-width="2.4"/>` +
-        `<circle cx="15" cy="9.4" r="4.6" fill="${SKIN}"${o(.7)}/>` +
-        `<path d="M9.8 9.4 Q9.4 18.4 15 19.6 Q20.6 18.4 20.2 9.4 Q15 12.8 9.8 9.4Z" fill="#7a4a22"${o(.8)}/>` +
+      // Silhouette: the widest golfer. Huge shoulders, a thick stubby build, a beard that fills the chest, a big axe on the back.
+      body: c => `<path d="M5.4 33 L5.6 3.6" stroke="${INK}" stroke-width="3.8" stroke-linecap="round"/><path d="M5.4 33 L5.6 3.6" stroke="#8a5a2c" stroke-width="2.2" stroke-linecap="round"/>` +
+        `<path d="M5.6 3.6 Q-.4 6.4 .8 14.4 Q4 12.4 5.8 12.8Z" fill="#b8c2cc"${o(.8)}/>` +
+        `<path d="M10.4 29 L9.6 42 M19.6 29 L20.4 42" stroke="${INK}" stroke-width="6.6" stroke-linecap="round"/><path d="M10.4 29 L9.6 42 M19.6 29 L20.4 42" stroke="#2e4766" stroke-width="5" stroke-linecap="round"/>` +
+        `<rect x="4.4" y="13.6" width="21.2" height="17.4" rx="6" fill="${c}"${o()}/>` +
+        `<path d="M4.8 19.6 h20.4 M4.8 25.4 h20.4 M10 14.2 v16 M20 14.2 v16" stroke="rgba(10,10,20,.4)" stroke-width="1.4"/><path d="M4.8 29 h20.4" stroke="${INK}" stroke-width="2.4"/>` +
+        `<circle cx="15" cy="9.4" r="4.8" fill="${SKIN}"${o(.7)}/>` +
+        `<path d="M9.4 9.4 Q7.6 21.6 15 23 Q22.4 21.6 20.6 9.4 Q15 13 9.4 9.4Z" fill="#7a4a22"${o(.8)}/>` +
         `<path d="M9.6 8 Q9.8 2.6 15 2.6 Q20.2 2.6 20.4 8 Z" fill="#34363c"${o(.8)}/><path d="M9.4 7 h11.2" stroke="${c}" stroke-width="2"/><circle cx="15" cy="2.2" r="1.5" fill="${c}"${o(.6)}/>` },
 
     { id: "ninja", name: "The Silent Swing", kind: "original",
@@ -146,13 +150,14 @@
     { id: "hen", name: "Birdie the Hen", kind: "original",
       bio: "Lays an egg on every par 5. Makes birdies when she feels like it. Is the birdie.",
       cheer: "Flaps. Lays a golden egg.", sulk: "Ruffled. Properly ruffled.",
-      arm: "#fffdf5",
+      arm: "#c9894a",
+      // A brown hen (not white) so every player colour reads: a big vest over the whole belly, a sun visor and a tail ribbon.
       body: c => `<path d="M12 33 L11 42 M18 33 L19 42 M8.2 42 h5.6 M16.2 42 h5.6" stroke="${INK}" stroke-width="3.6" stroke-linecap="round"/><path d="M12 33 L11 42 M18 33 L19 42 M8.2 42 h5.6 M16.2 42 h5.6" stroke="#f29e1f" stroke-width="2" stroke-linecap="round"/>` +
-        `<path d="M7.6 20 Q1.8 14.6 3.8 9 Q6.4 12.4 9.6 15.6Z" fill="#e9dfc9"${o(.8)}/>` +
-        `<ellipse cx="15" cy="24" rx="9.2" ry="9.6" fill="#fffdf5"${o()}/><ellipse cx="14.6" cy="27" rx="6.4" ry="5.4" fill="${c}"${o(.7)}/>` +
+        `<path d="M7.6 20 Q1.8 14.6 3.8 9 Q6.4 12.4 9.6 15.6Z" fill="#8a5a2c"${o(.8)}/>` +
+        `<ellipse cx="15" cy="24" rx="9.2" ry="9.6" fill="#c9894a"${o()}/><path d="M6.4 22 Q15 28 23.6 22 Q24.6 30 20 33 Q15 34.6 10 33 Q5.4 30 6.4 22Z" fill="${c}"${o(.8)}/>` +
         `<path d="M11.6 6.6 Q11 2.4 13.6 4.2 Q14.8 1.2 16.4 3.8 Q19 2.4 18.4 6.6Z" fill="#e63946"${o(.7)}/>` +
-        `<circle cx="15" cy="10.8" r="5.6" fill="#fffdf5"${o()}/><path d="M19.2 9.6 L24.8 11.2 L19.2 12.8Z" fill="#f29e1f"${o(.7)}/><circle cx="19.4" cy="14.2" r="1.3" fill="#e63946"/><circle cx="16.8" cy="9.2" r="1" fill="${INK}"/>` +
-        `<path d="M10 7.8 Q15 5.4 20 7.8" stroke="${INK}" stroke-width="3.2" fill="none"/><path d="M10 7.8 Q15 5.4 20 7.8" stroke="${c}" stroke-width="1.9" fill="none"/><path d="M19.4 7.6 h5.8 q-.6 2.2 -3 2.2 h-2.6z" fill="${c}"${o(.7)}/>` },
+        `<circle cx="15" cy="10.8" r="5.6" fill="#c9894a"${o()}/><path d="M19.2 9.6 L24.8 11.2 L19.2 12.8Z" fill="#f2c21f"${o(.7)}/><circle cx="19.4" cy="14.2" r="1.3" fill="#e63946"/><circle cx="16.8" cy="9.2" r="1" fill="${INK}"/>` +
+        `<path d="M9.8 7.8 Q15 5.2 20.2 7.8" stroke="${INK}" stroke-width="3.6" fill="none"/><path d="M9.8 7.8 Q15 5.2 20.2 7.8" stroke="${c}" stroke-width="2.3" fill="none"/><path d="M19.4 7.4 h6.2 q-.6 2.4 -3.2 2.4h-3z" fill="${c}"${o(.7)}/>` },
   ];
 
   /* ---------- public ---------- */
