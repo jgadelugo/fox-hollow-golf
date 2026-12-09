@@ -89,24 +89,30 @@
     let k0 = 1, bestD = Infinity;
     for (let i = 1; i < pts.length; i++) { const d = segDistM([0, 0], pts[i - 1], pts[i]); if (d < bestD) { bestD = d; k0 = i; } }
     for (let i = k0; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 2));
+      const a = pts[i - 1], b = pts[i], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
       // On the ball's own segment, walk on from the ball's spot on it, never back toward the tee.
-      const t0 = i === k0 && L ? Math.max(0, Math.min(1, (-a[0] * (b[0] - a[0]) - a[1] * (b[1] - a[1])) / (L * L))) : 0;
-      for (let s = 0; s <= n; s++) {
-        const t = t0 + (1 - t0) * s / n, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-        if (Math.hypot(q[0], q[1]) >= want) return fr.ll(q);
-      }
+      const t0 = i === k0 && L ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / (L * L))) : 0;
+      const at = t => [a[0] + dx * t, a[1] + dy * t];
+      if (Math.hypot(...at(t0)) >= want) return fr.ll(at(t0));
+      if (Math.hypot(...at(1)) < want) continue;
+      // The ball-to-point distance crosses `want` on this segment: solve |a + t(b-a)| = want exactly
+      // (the later root: the segment enters the circle from inside at t0).
+      const A = L * L, B = a[0] * dx + a[1] * dy, C = a[0] * a[0] + a[1] * a[1] - want * want;
+      const t = L ? (-B + Math.sqrt(Math.max(0, B * B - A * C))) / A : 1;
+      return fr.ll(at(Math.max(t0, Math.min(1, t))));
     }
     return pin;
   }
 
-  /** The club to start with: the driver off a par 4 or 5 tee, else the longest club that doesn't fly past the
-      pin (never the driver off the ground). */
+  /** The club to start with: the driver off a par 4 or 5 tee; otherwise the shortest club whose full swing
+      reaches `toPin` (club up and swing easier, so the shot never needs an overswing). Never the driver off
+      the ground. If no club reaches, the longest one allowed. `toPin` is the plays-like distance, with
+      lie and wind already applied to each club's total. */
   function pickClub(bag, toPin, onTee, par) {
     if (onTee && par >= 4 && bag.Driver) return "Driver";
-    const ok = BAG_ORDER.filter(c => bag[c] && bag[c].total <= toPin + 5 && (onTee || c !== "Driver"));
-    if (ok.length) return ok[0];
-    return ["LW", "SW", "GW", "PW"].find(c => bag[c]) || BAG_ORDER.filter(c => bag[c]).slice(-1)[0];
+    const ok = BAG_ORDER.filter(c => bag[c] && (onTee || c !== "Driver"));       // longest first
+    const reach = ok.filter(c => bag[c].total >= toPin);
+    return reach.length ? reach[reach.length - 1] : ok[0];
   }
 
   /* ---------- lies ---------- */
@@ -151,7 +157,8 @@
   /* ---------- a full or part swing ---------- */
   /** Hit a shot. lieAt(p) → {k, label}: what the ground is at p. Returns the flight and roll paths (ground
       track, [lon, lat]), where it landed and stopped, and any penalty:
-      water: +1, dropped 2 yds back from where it went in, along the line it came in on;
+      water: +1, dropped 2 yds back from where it went in, along the line it came in on (at the water's
+      edge if that spot is wet or off the course, and where the shot was played from if the edge is too);
       off the course: +1 and the ball goes back to `from` (stroke and distance). */
   function simulateShot({ from, aimBrg, club, swing, factor = { dist: 1, spread: 1 }, lieAt, gauss, pin = null, wind = null, clubName = "", rand = Math.random }) {
     const pc = powerCurve(swing.power), spread = pc.spread * (factor.spread || 1);
@@ -219,6 +226,8 @@
     const edge = dry, back = i > 0 ? bearingOf(edge, track[i - 1]) : bearingOf(edge, from);
     let drop = i > 0 ? dest(edge, back, 2 * YD) : from;
     if (lieAt(drop).k === "water" || lieAt(drop).k === "off") drop = edge;
+    // The edge can itself be water or off the course: then replay from where the shot was hit.
+    if (lieAt(drop).k === "water" || lieAt(drop).k === "off") drop = from;
     res.kind = "water"; res.penalty = 1; res.rest = drop; res.restLie = lieAt(drop);
     return finish(res, from);
   }

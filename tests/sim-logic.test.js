@@ -191,7 +191,7 @@ test("every course: tee aim sits on the hole, the driver goes off par 4/5 tees, 
       const tee = h.line[0], pin = h.line.at(-1), toPin = S.yardsBetween(tee, pin);
       const club = S.pickClub(S.DEFAULT_BAG, toPin, true, h.par);
       if (h.par >= 4) assert.strictEqual(club, "Driver", `${id} ${h.number}`);
-      else assert.ok(S.DEFAULT_BAG[club].total <= toPin + 5 || club === "LW", `${id} ${h.number}: ${club} for ${toPin}`);
+      else assert.ok(S.DEFAULT_BAG[club].total >= toPin || club === "3W", `${id} ${h.number}: ${club} for ${toPin}`);   // reaches at a full swing (3W: nothing does)
       const yds = S.DEFAULT_BAG[club].total, aim = S.aimPoint(tee, h.line, pin, yds);
       assert.ok(S.lineDistance(aim, h.line) < 1, `${id} ${h.number}: aim on the hole line`);
       const d = S.yardsBetween(tee, aim);
@@ -218,6 +218,53 @@ test("every course: from the middle of a hole, the aim goes on toward the pin, n
   }
 });
 
+test("aimPoint: the default target is exactly the club's distance away, on every course and a dogleg", () => {
+  const clubs = ["Driver", "3W", "5i", "7i", "PW", "SW"];
+  for (const { id, course } of COURSES) {
+    for (const h of course.holes) {
+      const tee = h.line[0], pin = h.line.at(-1), toPin = S.yardsBetween(tee, pin);
+      for (const c of clubs) {
+        const yds = S.DEFAULT_BAG[c].total;
+        if (yds >= toPin) continue;                               // the pin itself is the target then
+        const d = S.yardsBetween(tee, S.aimPoint(tee, h.line, pin, yds));
+        assert.ok(Math.abs(d - yds) <= 0.5, `${id} ${h.number} ${c}: target ${d.toFixed(2)} for ${yds}`);
+      }
+    }
+  }
+  // A dogleg: 150 yds north, then 150 yds east. A 200-yd shot aims at the point 200 yds away on the second leg.
+  const o = [-74.70, 40.62], corner = S.dest(o, 0, 150 * S.YD), end = S.dest(corner, 90, 150 * S.YD);
+  for (const yds of [100, 149, 151, 200, 210]) {
+    const d = S.yardsBetween(o, S.aimPoint(o, [o, corner, end], end, yds));
+    assert.ok(Math.abs(d - yds) <= 0.5, `dogleg: ${d.toFixed(2)} for ${yds}`);
+  }
+});
+
+test("pickClub: the shortest club that reaches at a full swing, never needing an overswing", () => {
+  const bag = { Driver: { total: 230 }, "7i": { total: 145 }, PW: { total: 115 }, GW: { total: 100 }, SW: { total: 85 }, LW: { total: 65 } };
+  assert.strictEqual(S.pickClub(bag, 89, false, 4), "GW");        // not SW at 105%
+  assert.strictEqual(S.pickClub(bag, 85, false, 4), "SW");        // exactly its full distance
+  assert.strictEqual(S.pickClub(bag, 100, false, 4), "GW");
+  assert.strictEqual(S.pickClub(bag, 116, false, 4), "7i");
+  assert.strictEqual(S.pickClub(bag, 400, false, 5), "7i");       // nothing reaches: the longest, never the driver
+  assert.strictEqual(S.pickClub(bag, 400, true, 5), "Driver");
+  assert.strictEqual(S.pickClub(bag, 90, true, 3), "GW");
+  for (let d = 5; d <= 230; d += 3) {
+    const c = S.pickClub(S.DEFAULT_BAG, d, false, 4);
+    assert.notStrictEqual(c, "Driver");
+    assert.ok(S.DEFAULT_BAG[c].total >= d || c === "3W", `${c} for ${d}`);
+  }
+});
+
+test("water: a drop is never in water or off the course, even when the water's edge is off the course", () => {
+  // Water 140-160 yds north; the ground 130-160 yds north (the edge and the 2-yd drop) is off the course.
+  const from = [-74.70, 40.62], north = p => S.yardsBetween(from, [from[0], p[1]]) * Math.sign(p[1] - from[1]);
+  const lie = p => { const y = north(p); return y > 140 && y < 160 ? { k: "water", label: "Water" } : y > 130 && y <= 140 ? { k: "off", label: "Off course" } : { k: "fairway", label: "Fairway" }; };
+  const r = S.simulateShot({ from, aimBrg: 0, club: { total: 150, cf: 1, side: 0, len: 0 }, swing: straight(), lieAt: lie, gauss: zero });
+  assert.strictEqual(r.kind, "water"); assert.strictEqual(r.penalty, 1);
+  assert.ok(r.restLie && r.restLie.k !== "water" && r.restLie.k !== "off", `rests ${r.restLie && r.restLie.k}`);
+  assert.ok(S.yardsBetween(from, r.rest) < 0.5, "dropped where the shot was played from");
+});
+
 test("putting: a straight putt at the right pace drops, a firm one lips past, a short one stops short", () => {
   const decel = S.decelFor(10), flat = () => [0, 0], D = 3;        // 3 m (about 10 ft)
   const go = ft => S.rollBall({ grad: flat, hx: D, hy: 0, th: 0, v: S.puttSpeed(ft, decel), decel });
@@ -238,7 +285,7 @@ test("puttScaleFt and puttFromSwing", () => {
   assert.strictEqual(p.ft, 15); assert.ok(Math.abs(p.lineDeg - 2.1) < 1e-9);
 });
 
-test("pickClub: the driver only off the tee; short of every club, the lob wedge", () => {
+test("pickClub: the driver only off the tee; short of every club, the lob wedge", () => {   // (rule changed: shortest club that reaches)
   assert.strictEqual(S.pickClub(S.DEFAULT_BAG, 263, false, 5), "3W");
   assert.strictEqual(S.pickClub(S.DEFAULT_BAG, 263, true, 3), "Driver");
   assert.strictEqual(S.pickClub(S.DEFAULT_BAG, 140, false, 4), "7i");
