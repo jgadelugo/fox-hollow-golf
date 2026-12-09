@@ -11,5 +11,10 @@
     "name": "Spooky Brook Golf Course",
     "location": "Somerset, NJ",
     "osm": "way/202645759"
+  },
+  "grassy-hill": {
+    "name": "Grassy Hill Country Club",
+    "location": "Orange, CT",
+    "osm": "way/43398400"
   }
 }

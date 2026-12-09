@@ -83,7 +83,7 @@ python scripts/build_course.py --course spooky-brook
 python scripts/build_greens.py --course spooky-brook
 ```
 
-Open one with `?course=<id>` (e.g. `index.html?course=spooky-brook`) or from **⋯ → Course**. Each course keeps its own rounds. The group scorecard is Fox Hollow only for now. The build stops if a course has fewer than 9 numbered holes, holes mapped twice (a club with several courses) or gaps in the numbering. See `plans/any-course.md` for the plan.
+Open one with `?course=<id>` (e.g. `index.html?course=spooky-brook`) or from **⋯ → Course**. Each course keeps its own rounds. The group scorecard is Fox Hollow only for now. The build stops if a course has fewer than 9 numbered holes, holes mapped twice (a club with several courses) or gaps in the numbering. See `plans/any-course.md` for the plan. Built so far: Spooky Brook (Somerset, NJ) and Grassy Hill Country Club (Orange, CT, `?course=grassy-hill`; 18 holes, par 70, lidar slopes on all 18 greens).
 
 The home-screen icons in `icons/` are drawn by `python scripts/make_icons.py icons` (needs Pillow).
 

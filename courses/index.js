@@ -27,5 +27,19 @@ window.COURSE_LIST = [
    "courses/spooky-brook/course-data.js",
    "courses/spooky-brook/green-data.js"
   ]
+ },
+ {
+  "id": "grassy-hill",
+  "name": "Grassy Hill Country Club",
+  "location": "Orange, CT",
+  "holes": 18,
+  "center": [
+   -73.04446,
+   41.26805
+  ],
+  "files": [
+   "courses/grassy-hill/course-data.js",
+   "courses/grassy-hill/green-data.js"
+  ]
  }
 ];
