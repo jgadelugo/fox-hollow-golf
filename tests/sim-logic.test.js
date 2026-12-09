@@ -281,6 +281,16 @@ test("puttScaleFt and puttFromSwing", () => {
   assert.strictEqual(S.puttScaleFt(2), 10);
   assert.strictEqual(S.puttScaleFt(20), 30);
   assert.strictEqual(S.puttScaleFt(200), 90);
+  // Fixed scales, with a boundary at 80% of each (headroom to hit past the cup).
+  assert.deepStrictEqual(S.PUTT_SCALES, [10, 30, 60, 90]);
+  assert.strictEqual(S.puttScaleFt(8), 10); assert.strictEqual(S.puttScaleFt(8.1), 30);
+  assert.strictEqual(S.puttScaleFt(24), 30); assert.strictEqual(S.puttScaleFt(24.1), 60);
+  assert.strictEqual(S.puttScaleFt(48), 60); assert.strictEqual(S.puttScaleFt(48.1), 90);
+  // A read that plays longer than the putt picks the scale from the plays-like distance.
+  assert.strictEqual(S.puttScaleFt(Math.max(13, 22)), 30); assert.strictEqual(S.puttScaleFt(Math.max(7, 9)), 30);
+  // The pad never needs more than 100% for a putt it can cover, and the same distance always gets the same scale.
+  for (let d = 1; d <= 90; d += 0.5) assert.ok(d <= S.puttScaleFt(d), "needs past 100% at " + d + " ft");
+  for (let d = 1; d <= 70; d += 0.5) assert.ok(d / S.puttScaleFt(d) <= 0.8 + 1e-9);
   const p = S.puttFromSwing({ power: 0.5, startDeg: 6, curveDeg: 0 }, 30, zero);
   assert.strictEqual(p.ft, 15); assert.ok(Math.abs(p.lineDeg - 2.1) < 1e-9);
 });

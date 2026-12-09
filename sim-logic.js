@@ -276,8 +276,10 @@
     const lineDeg = swing.startDeg * 0.35 + swing.curveDeg * 0.1 + 0.6 * gauss();
     return { ft, lineDeg };
   }
-  /** The pad's 100% for a putt this long: about 1.5× the distance, in steps of 5 ft. */
-  const puttScaleFt = distFt => Math.max(10, Math.min(90, Math.ceil(distFt * 1.5 / 5) * 5));
+  /** The pad's 100% for a putt this long: one of a few fixed scales, so the same thumb pull is the same pace on every putt
+      of that scale. The smallest scale the putt fits within 80% of (headroom to hit past the cup); the longest takes the rest. */
+  const PUTT_SCALES = [10, 30, 60, 90];
+  const puttScaleFt = distFt => PUTT_SCALES.find(s => distFt <= s * 0.8) || PUTT_SCALES[PUTT_SCALES.length - 1];
 
   /* ---------- scoring ---------- */
   /** Strokes on a sim hole: every swing, plus penalties. */
@@ -497,7 +499,7 @@
   return {
     YD, FT, BAG_ORDER, DEFAULT_BAG, WEDGES, MIN_LEARN, MAX_POWER, CUP_R, GIMME_M, LIE_ROLL,
     learnedBag, aimPoint, pickClub, simLie, nextShotFactor, swingFromGesture, powerCurve, simulateShot,
-    decelFor, puttSpeed, rollBall, puttFromSwing, puttScaleFt, holeStrokes,
+    decelFor, puttSpeed, rollBall, puttFromSwing, puttScaleFt, PUTT_SCALES, holeStrokes,
     windEffect, windTotalMul, playsLike, windWords, caddyWindLine, holeWind, parseForecast, windForHole,
     compassName, compassShort, EXPOSURE, MIN_PER_HOLE,
     sideOfLine, aimSide, planLeaves, planText, strokesToHoleOut, teeCandidates, compareTeeClubs,
