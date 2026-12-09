@@ -359,6 +359,39 @@
     const src = map.getSource("green-lines"); if (!src) return;
     const info = on && onGreen() ? greenInfo(n) : null;
     src.setData(info ? info.lines : emptyFC());
+    calmGreen();
+  }
+  /* A calmer green, for the practice round only. The play screen shares these layers, so every property
+     touched here is remembered and put back by uncalm() when the sim closes. */
+  const calmWas = {};
+  function calmSet(kind, layer, prop, v) {
+    const key = kind + layer + prop;
+    if (!(key in calmWas)) calmWas[key] = kind === "paint" ? map.getPaintProperty(layer, prop) : map.getLayoutProperty(layer, prop);
+    if (kind === "paint") map.setPaintProperty(layer, prop, v); else map.setLayoutProperty(layer, prop, v);
+  }
+  function calmGreen() {
+    if (!map.getLayer("green-arrows") || !map.getLayer("sim-past")) return;
+    const g = on && onGreen(), reading = g && !!(read && read.c && read.c.path);
+    // Earlier shots fade once the ball is on the green; the current putt's own line (flight, roll, read) stays clear.
+    map.setPaintProperty("sim-past", "line-opacity", g ? 0.18 : 0.55);
+    // The read's dotted line and the arrows say it all: drop the contours while it shows.
+    calmSet("layout", "green-contours", "visibility", reading ? "none" : (calmWas["layoutgreen-contoursvisibility"] || "visible"));
+    // The 3.5 m grid carpets the green: keep every other arrow (a checkerboard, about 5 m apart), and every second one
+    // each way (7 m) once zoomed right in. Arrows keep their own length, so longer still means steeper.
+    const f = !g ? null : map.getZoom() >= ARROW_THIN_ZOOM
+      ? ["all", ["==", ["get", "k"], "arrow"], ["==", ["%", ["get", "gi"], 2], 0], ["==", ["%", ["get", "gj"], 2], 0]]
+      : ["all", ["==", ["get", "k"], "arrow"], ["==", ["%", ["+", ["get", "gi"], ["get", "gj"]], 2], 0]];
+    ["green-arrows-casing", "green-arrows"].forEach(id => {
+      if (!(("filter" + id) in calmWas)) calmWas["filter" + id] = map.getFilter(id);
+      map.setFilter(id, f || calmWas["filter" + id]);
+    });
+  }
+  const ARROW_THIN_ZOOM = 19.5;
+  function uncalm() {
+    map.off("zoomend", calmGreen);
+    if (map.getLayer("green-contours")) map.setLayoutProperty("green-contours", "visibility", calmWas["layoutgreen-contoursvisibility"] || "visible");
+    ["green-arrows-casing", "green-arrows"].forEach(id => { if (("filter" + id) in calmWas && map.getLayer(id)) map.setFilter(id, calmWas["filter" + id]); });
+    if (map.getLayer("sim-past")) map.setPaintProperty("sim-past", "line-opacity", 0.55);
   }
 
   /* ---------- the screen ---------- */
@@ -884,6 +917,7 @@
     ["shots", "dots", "putt", "green-lines"].forEach(id => { const s = map.getSource(id); if (s) s.setData(emptyFC()); });
     drawGreen();
     document.body.classList.add("simming");
+    map.on("zoomend", calmGreen);
     document.getElementById("menu").open = false;
     ensureLayers();
     if (!root) build();
@@ -900,7 +934,7 @@
   function close() {
     if (!on) return;
     on = false; busy = false; trace = null; g = null;
-    clearSimMarkers(); drawLines();
+    clearSimMarkers(); drawLines(); uncalm();
     const gl = map.getSource("green-lines"); if (gl) gl.setData(emptyFC());
     root.hidden = true;
     document.body.classList.remove("simming");
