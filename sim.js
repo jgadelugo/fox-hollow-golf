@@ -36,6 +36,7 @@
   let fromPlan = false;                      // the tee club and target came from your saved plan
   let root, topEl, windEl, infoEl, bagEl, padEl, meterEl, padTxt, cardEl;
   let simMarkers = [], golferM = null, ballM = null, aimM = null, aimLbl = null;
+  let resLbl = null, resM = null, cardTimer = 0;   // resLbl: {text, pen, at}, the result by the ball until the next swing
   let g = null;                              // the swing in progress
 
   /* ---------- state ---------- */
@@ -194,6 +195,7 @@
 
   /* ---------- a new position: pick a club and an aim ---------- */
   function setup() {
+    clearTimeout(cardTimer); clearResult();
     read = null; aimSet = false; aim = null;
     if (H().done) { club = null; aim = null; return; }
     if (onGreen()) { club = "Putter"; aim = pin(); return; }
@@ -245,7 +247,7 @@
     }
     src.setData(fc);
   }
-  function clearSimMarkers() { simMarkers.forEach(m => m.remove()); simMarkers = []; golferM = ballM = aimM = aimLbl = null; }
+  function clearSimMarkers() { simMarkers.forEach(m => m.remove()); simMarkers = []; golferM = ballM = aimM = aimLbl = resM = null; }
   function mk(elem, ll, opts = {}) {
     const m = new maplibregl.Marker({ element: elem, anchor: opts.anchor || "center", offset: opts.offset || [0, 0], draggable: !!opts.drag }).setLngLat(ll).addTo(map);
     simMarkers.push(m); return m;
@@ -279,6 +281,32 @@
       simMarkers.push(aimLbl);
       placeAimLabel();
     }
+    if (resLbl) {
+      const e = el("sim-result" + (resLbl.pen ? " pen" : "")); e.textContent = resLbl.text;
+      resM = new maplibregl.Marker({ element: e, anchor: "top" }).setLngLat(resLbl.at).addTo(map);
+      simMarkers.push(resM); placeResult();
+    }
+  }
+  /** Drop the result label: the next swing starts, or the hole changes. */
+  function clearResult() { resLbl = null; if (resM) { resM.remove(); simMarkers = simMarkers.filter(m => m !== resM); resM = null; } }
+  /** Put the result label beside the ball, on the side away from the flag (below it, or above when the flag is below),
+      and keep it inside the map: it never sits on the green, and a ball near an edge doesn't push it off screen. */
+  function placeResult() {
+    if (!resM || !resLbl) return;
+    const e = resM.getElement(), w = e.offsetWidth, h = e.offsetHeight, W = map.getContainer().clientWidth, Hh = map.getContainer().clientHeight;
+    const b = map.project(resLbl.at), p = map.project(pin()), gap = 14, m = 6;
+    const below = gap, above = -(gap + h);
+    // The first choice is the side away from the flag; the other side if that would sit on the flag or the target
+    // (the pin's flag stands above it, the target and its distance sit around it), or run off the map.
+    const hits = dy => b.y + dy < p.y + 32 && b.y + dy + h > p.y - 36 && Math.abs(b.x - p.x) < w / 2 + 16;
+    const fits = dy => b.y + dy >= m && b.y + dy + h <= Hh - m;
+    const order = p.y > b.y + 8 ? [above, below] : [below, above];
+    let dy = order.find(d => fits(d) && !hits(d));
+    if (dy === undefined) dy = order.find(fits);
+    if (dy === undefined) dy = order[0];
+    let dx = 0;
+    if (b.x - w / 2 < m) dx = m - (b.x - w / 2); else if (b.x + w / 2 > W - m) dx = W - m - (b.x + w / 2);
+    resM.setOffset([dx, dy]);
   }
   /** The golfer's pose: addr, top (of the backswing) or finish. Only the pose class changes: the element also carries
       MapLibre's marker classes, which position it, and a pose named plain "top" was hidden by the rule that hides
@@ -348,7 +376,8 @@
           <div class="sim-padtxt"></div>
         </div>
       </div>
-      <div class="sim-card" id="simCard" hidden></div>`;
+      <div class="sim-card" id="simCard" hidden></div>
+      <div class="sim-live" id="simLive" role="status" aria-live="polite"></div>`;
     document.querySelector(".mapwrap").appendChild(root);
     topEl = root.querySelector("#simTop"); windEl = root.querySelector("#simWind"); infoEl = root.querySelector("#simInfo"); bagEl = root.querySelector("#simBag");
     padEl = root.querySelector("#simPad"); meterEl = padEl.querySelector(".sim-meter i"); padTxt = padEl.querySelector(".sim-padtxt");
@@ -360,6 +389,7 @@
     padEl.addEventListener("pointercancel", () => { g = null; padIdle(); });
     cardEl.addEventListener("input", onWindInput); cardEl.addEventListener("change", onWindInput);
     map.on("rotate", () => { if (on) turnArrow(); });
+    map.on("move", () => { if (on) placeResult(); });
   }
 
   function scoreSoFar() {
@@ -448,8 +478,12 @@
   }
 
   function renderCard(force) {
+    const wasHole = cardEl.classList.contains("holecard");
+    cardEl.classList.toggle("holecard", card === "hole");
     if (!card) { cardEl.hidden = true; return; }
+    const slide = card === "hole" && !wasHole && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     cardEl.hidden = false;
+    if (slide) { cardEl.classList.add("rising"); void cardEl.offsetHeight; cardEl.classList.remove("rising"); }
     if (card === "wind") { if (force || !cardEl.querySelector("[data-windform]")) cardEl.innerHTML = windCard(); return; }   // keep what you are typing
     if (card === "hole") {
       const d = H(), s = SL.holeStrokes(d), putts = d.shots.filter(x => x.club === "Putter").length, pen = d.shots.reduce((a, x) => a + (x.pen || 0), 0);
@@ -610,6 +644,7 @@
   /* ---------- the swing pad ---------- */
   function padDown(e) {
     if (busy || H().done || card) return;
+    clearResult();
     try { padEl.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety: the drag still works inside the pad */ }
     g = { x0: e.clientX, y0: e.clientY, low: { x: e.clientX, y: e.clientY }, phase: "back", pts: [], scaleFt: onGreen() ? puttScaleNow() : 0 };
     pose("addr");
@@ -661,13 +696,8 @@
     if (r.holed) shot.holed = true;
     play({ flight: r.flight, roll: r.roll, land: r.land }, () => {
       const d = H(); d.shots.push(shot);
-      let msg = `${club === "Driver" ? "Driver" : club} · ${r.carryYds} carry`;
-      if (r.kind === "water") msg = `Water! +1 stroke, dropped where it went in`;
-      else if (r.kind === "off") msg = `Off the course! +1 stroke, play again from the same spot`;
-      else if (r.holed) msg = SL.holeStrokes(d) === 1 ? "Hole in one!" : "In the hole!";
-      else msg += ` · ${r.totalYds} yds · ${rl.label}`;
-      if (r.wind && r.wind.mph > 0 && !r.holed && r.kind === "ok") msg += ` · ${SL.windWords(r.wind).toLowerCase()}`;
-      after(msg, r.holed);
+      after(SL.shotLabel({ club, carry: r.carryYds, total: r.totalYds, lie: rl.label, kind: r.kind, holed: r.holed, ace: r.holed && SL.holeStrokes(d) === 1,
+        wind: r.wind && r.wind.mph > 0 && !r.holed && r.kind === "ok" ? SL.windWords(r.wind).toLowerCase() : "" }), r.holed);
     });
   }
   function hitPutt(sw, scaleFt) {
@@ -683,20 +713,23 @@
     play({ flight: path, roll: [], land: rest, putt: true }, () => {
       const d = H(); d.shots.push(shot);
       const left = meters(rest, p);
-      if (r.holed) { after("In the hole!", true); return; }
-      if (left <= SL.GIMME_M) { d.shots.push({ club: "Putter", from: rest, to: p, k: "green", lie: "Green", own: true, pen: 0, gimme: true }); after(`Inside 2 ft: that's good`, true); return; }
-      after(rl.k === "green" ? `${Math.round(left / SL.FT)} ft left${r.ran ? " · it kept running" : ""}` : `Off the green · ${rl.label}`);
+      if (r.holed) { after(SL.shotLabel({ holed: true }), true); return; }
+      if (left <= SL.GIMME_M) { d.shots.push({ club: "Putter", from: rest, to: p, k: "green", lie: "Green", own: true, pen: 0, gimme: true }); after(SL.shotLabel({ gimme: true }), true, rest); return; }
+      after(SL.shotLabel({ putt: true, lie: rl.k === "green" ? "Green" : rl.label, ftLeft: Math.round(left / SL.FT), ran: r.ran }));
     });
   }
-  function after(msg, holed) {
-    const d = H();
+  /** lbl: {text, pen} from SL.shotLabel. The words go by the ball (not a toast over the green), and to screen readers. */
+  function after(lbl, holed, at) {
+    const d = H(), hn = n;
     if (holed) d.done = true;
-    else if (SL.holeStrokes(d) >= PICKUP) { d.done = true; d.pickedUp = true; msg = `Picked up at ${PICKUP}`; }
+    else if (SL.holeStrokes(d) >= PICKUP) { d.done = true; d.pickedUp = true; lbl = SL.shotLabel({ pickedUp: true, pickup: PICKUP }); }
     save();
-    toast(msg);
     trace = null; busy = false;
     setup();
-    if (d.done) card = "hole";
+    resLbl = { text: lbl.text, pen: lbl.pen, at: at || ballPos() };
+    document.getElementById("simLive").textContent = lbl.text;
+    // The hole is finished: let the last putt drop and the green stay in view, then slide the card up from the bottom.
+    if (d.done) cardTimer = setTimeout(() => { if (on && n === hn && H().done && !card) { card = "hole"; renderCard(); } }, 1000);
     paint(); camera(true);
   }
 

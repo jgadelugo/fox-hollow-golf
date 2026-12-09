@@ -476,6 +476,20 @@
     let a = seed >>> 0;
     return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
+  /** The words by the ball where a shot stopped. o: {putt, kind ("ok"|"water"|"off"), holed, ace, gimme, pickedUp, pickup,
+      club, carry, total, lie, ftLeft, ran, wind}. Returns {text, pen}: pen is true when the result cost a stroke. */
+  function shotLabel(o) {
+    if (o.pickedUp) return { text: "Picked up at " + o.pickup, pen: false };
+    if (o.holed) return { text: o.ace ? "Hole in one!" : "In the hole!", pen: false };
+    if (o.gimme) return { text: "Inside 2 ft: that's good", pen: false };
+    if (o.kind === "water") return { text: "Water! +1 stroke, dropped where it went in", pen: true };
+    if (o.kind === "off") return { text: "Off the course! +1 stroke, play again from the same spot", pen: true };
+    if (o.putt) return { text: o.lie === "Green" ? o.ftLeft + " ft left" + (o.ran ? " · it kept running" : "") : "Off the green · " + o.lie, pen: false };
+    let t = o.club + " · " + o.carry + " carry · " + o.total + " · " + o.lie;
+    if (o.wind) t += " · " + o.wind;
+    return { text: t, pen: false };
+  }
+
   function gaussFrom(rng) {
     return () => { let u = 0; while (u === 0) u = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng()); };
   }
@@ -487,6 +501,6 @@
     windEffect, windTotalMul, playsLike, windWords, caddyWindLine, holeWind, parseForecast, windForHole,
     compassName, compassShort, EXPOSURE, MIN_PER_HOLE,
     sideOfLine, aimSide, planLeaves, planText, strokesToHoleOut, teeCandidates, compareTeeClubs,
-    yardsBetween, bearingOf, dest, lineDistance, frame, mulberry32, gaussFrom, median,
+    shotLabel, yardsBetween, bearingOf, dest, lineDistance, frame, mulberry32, gaussFrom, median,
   };
 });

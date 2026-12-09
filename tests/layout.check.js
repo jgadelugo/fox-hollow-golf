@@ -87,6 +87,75 @@ async function swingCheck(page) {
   await page.waitForFunction(() => !document.querySelector("#simPad.off"), null, { timeout: 15000 }).catch(() => {});
   return probs;
 }
+/** One drag-down-then-flick on the swing pad: `pull` px back, then a quick flick up. */
+async function flick(page, pull) {
+  const pad = await page.locator("#simPad").boundingBox();
+  const x = pad.x + pad.width / 2, y = pad.y + 10;
+  await page.mouse.move(x, y); await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(x, y + pull * i / 8);
+  for (let i = 1; i <= 4; i++) await page.mouse.move(x, y + pull - (pull + 30) * i / 4);
+  await page.mouse.up();
+}
+const rect = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, shown: getComputedStyle(e).display !== "none" && r.width > 0 }; }, sel);
+const overlaps = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+/** Play one shot from the tee. The result must stand by the ball (not in a toast over the green), on screen, off the flag,
+    and stay put; the toast at the top of the map must be empty. */
+async function resultCheck(page) {
+  const probs = [];
+  await page.waitForTimeout(1500);
+  await flick(page, 80);
+  await page.waitForSelector(".sim-result", { timeout: 20000 }).catch(() => {});
+  await page.waitForTimeout(1500);   // the camera settles, and the label must still be there a moment later
+  const lbl = await rect(page, ".sim-result");
+  if (!lbl) return ["no result label after the shot"];
+  const vw = await page.evaluate(() => innerWidth), map = await rect(page, "#map");
+  if (!lbl.shown) probs.push("the result label is hidden");
+  if (lbl.l < 0 || lbl.r > vw + 0.5) probs.push(`the result label runs off the sides of the screen (${Math.round(lbl.l)}..${Math.round(lbl.r)} of ${vw})`);
+  // (A landscape phone leaves the map a thin strip, too short for any label: that is the bottom sheet's height, checked elsewhere.)
+  if (map.b - map.t > 3 * (lbl.b - lbl.t) && (lbl.t < map.t - 0.5 || lbl.b > map.b + 0.5)) probs.push("the result label runs outside the map");
+  const pin = await rect(page, ".mk-pin");
+  if (pin && overlaps(lbl, { l: pin.l - 4, r: pin.r + 4, t: pin.t - 4, b: pin.b + 4 })) probs.push("the result label covers the flag");
+  if (await page.evaluate(() => !document.querySelector(".sim-result").classList.contains("maplibregl-marker"))) probs.push("the result label lost its map-marker classes");
+  const said = await page.evaluate(() => (document.getElementById("simLive") || {}).textContent || "");
+  const shown = await page.evaluate(() => document.querySelector(".sim-result").textContent);
+  if (!said || said !== shown) probs.push(`screen readers get "${said}" but the label says "${shown}"`);
+  if (await page.evaluate(() => document.getElementById("toast").classList.contains("show") && /carry|ft left/.test(document.getElementById("toast").textContent))) probs.push("the shot result is also in the toast");
+  return probs;
+}
+/** Finish a hole: the ball starts about a foot from the cup, and a short putt ends it. A second later the card slides up
+    from the bottom: it must be there, anchored to the bottom of the screen, and clear of the flag. */
+async function holeCardCheck(page) {
+  const probs = [];
+  await page.evaluate(() => {
+    const b = offset(pinOf(1), 0.35, 0.1);
+    const r = { id: "layoutcheck", date: new Date().toISOString().slice(0, 10), hole: 1, holes: { 1: { done: false, shots: [
+      { club: "Driver", from: HOLES[1].line[0], to: b, k: "green", lie: "Green", own: true, pen: 0, yds: 300, carry: 280 }] } } };
+    localStorage.setItem("golf." + COURSE_ID + ".sim.v1", JSON.stringify({ rounds: [r], cur: r.id }));
+  });
+  await page.reload({ waitUntil: "domcontentloaded" }); await ready(page);
+  await page.waitForSelector("#simPad", { timeout: 15000 }); await page.waitForTimeout(1800);
+  const doneText = () => { const e = document.querySelector(".sim-result"); return !!e && /hole|good|Picked/i.test(e.textContent); };
+  for (let k = 0; k < 6; k++) {
+    await flick(page, 16);
+    await page.waitForSelector(".sim-result", { timeout: 20000 }).catch(() => {});
+    if (await page.evaluate(doneText)) {
+      if (await page.evaluate(() => !document.querySelector("#simCard").hidden)) probs.push("the hole card was up straight away, before the last putt could drop");
+      break;
+    }
+    await page.waitForTimeout(400);
+  }
+  await page.waitForSelector("#simCard:not([hidden]) .sim-cardin", { timeout: 6000 }).catch(() => {});
+  await page.waitForTimeout(700);   // the slide
+  const card = await rect(page, "#simCard .sim-cardin");
+  if (!card || !card.shown) return probs.concat("the hole-finished card never opened");
+  const vw = await page.evaluate(() => innerWidth), vh = await page.evaluate(() => innerHeight), pin = await rect(page, ".mk-pin");
+  if (Math.abs(card.b - vh) > 2) probs.push(`the hole card is not at the bottom of the screen (its bottom is ${Math.round(card.b)} of ${vh})`);
+  if (card.l < -1 || card.r > vw + 1) probs.push("the hole card runs off the sides");
+  if (vh > vw && card.t < vh * 0.4) probs.push(`the hole card takes ${Math.round((vh - card.t) / vh * 100)}% of the screen`);
+  if (pin && pin.b > card.t) probs.push("the hole card covers the flag");
+  for (const a of ["nexthole", "replay", "close"]) if (!await page.locator(`#simCard [data-a="${a}"], #simCard [data-a="round"]`).count()) probs.push("the hole card lacks its " + a + " button");
+  return probs;
+}
 const STATES = [
   { name: "play-fresh", url: "", run: async () => {} },
   { name: "play-midround", url: "", run: midRound },
@@ -102,6 +171,8 @@ const STATES = [
   { name: "spooky-brook-map", url: "?course=spooky-brook", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "grassy-hill-map", url: "?course=grassy-hill", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "group-page", url: "group/", run: async () => {}, plain: true },
+  { name: "practice-shot-result", url: "?sim=1", run: resultCheck },
+  { name: "practice-hole-card", url: "?sim=1", run: holeCardCheck },
 ].filter(s => !ONLY || s.name.includes(ONLY));
 
 /* WebKit on Windows divides the window by the display scaling (125% turns a 393px iPhone into 314px), and in
