@@ -22,6 +22,8 @@ body.simming .toast { position: fixed; top: auto; bottom: calc(var(--sim-bot, 0p
 #sim .sim-score { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; padding: 0 4px; }
 #sim .sim-score b { font-size: 16px; }
 #sim button.sim-sm { flex: 0 0 auto; min-height: 40px; min-width: 0; font-size: 13px; font-weight: 600; padding: 0 10px; }
+#sim .sim-hole i { font-style: normal; }
+@media (max-width: 350px) { #sim .sim-shotn { display: none; } }   /* the narrowest phones: today's distance, not the shot number */
 @media (max-width: 380px) {
   #sim .sim-top { gap: 2px; }
   #sim .sim-top > button { min-width: 40px; }
@@ -116,6 +118,9 @@ body.simming .toast { position: fixed; top: auto; bottom: calc(var(--sim-bot, 0p
 .sim-aimlbl { pointer-events: none; }
 .sim-golfer { pointer-events: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); }
 .sim-golfer .sg-club { transform-box: view-box; transform-origin: 15px 17px; transition: transform .16s ease-out; }
+/* Facing the target: mirrored about the body's centre, so it stays by the ball. */
+.sim-golfer svg { transform-origin: 15px 50%; }
+.sim-golfer.sg-left svg { transform: scaleX(-1); }
 .sim-golfer.sg-addr .sg-club { transform: rotate(0deg); }
 .sim-golfer.sg-top .sg-club { transform: rotate(-150deg); transition-duration: .3s; }
 .sim-golfer.sg-finish .sg-club { transform: rotate(165deg); transition-duration: .14s; }
@@ -140,7 +145,7 @@ body.simming .toast { position: fixed; top: auto; bottom: calc(var(--sim-bot, 0p
 #sim .sim-wnote { color: var(--muted); font-size: 12px; line-height: 1.35; margin: 0; }
 #sim .sim-wnote.warn { color: var(--pen); font-weight: 600; }
 /* The result by the ball: it stays until the next swing, off the green, and is said aloud by #simLive. */
-.sim-result { pointer-events: none; max-width: min(240px, 70vw); padding: 4px 9px; border-radius: 10px; text-align: center; white-space: normal;
+.sim-result { pointer-events: none; max-width: min(240px, 70vw); padding: 4px 9px; border-radius: 10px; text-align: center; white-space: pre-line;
   font: 600 13px/1.3 system-ui, sans-serif; background: var(--panel); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
 .sim-result.pen { color: var(--bad); border: 2px solid var(--bad); font-weight: 700; }
 #sim .sim-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -148,6 +148,16 @@
     const curveDeg = Math.abs(bow) < 0.05 ? 0 : Math.max(-10, Math.min(10, bow * 30));
     return { power, startDeg, curveDeg, overswing: power > 1 };
   }
+  /** One short line on what the swing did: "Straight · 98%", "Started 4° left, curved right · 102%".
+      Under 1.5° of start angle or curve is noise from the hand and reads as straight. */
+  function swingWords(sw) {
+    const side = d => d < 0 ? "left" : "right", st = Math.abs(sw.startDeg) >= 1.5 ? Math.round(Math.abs(sw.startDeg)) : 0, cu = Math.abs(sw.curveDeg) >= 1.5;
+    const pct = Math.round(sw.power * 100) + "%";
+    const parts = [];
+    if (st) parts.push("Started " + st + "° " + side(sw.startDeg));
+    if (cu) parts.push((parts.length ? "curved " : "Curved ") + side(sw.curveDeg));
+    return (parts.length ? parts.join(", ") : "Straight") + " · " + pct;
+  }
   /** Distance share and spread multiplier for a swing at this power. */
   function powerCurve(power) {
     if (power <= 1) return { dist: power, spread: 0.6 + 0.4 * power };
@@ -477,7 +487,7 @@
     return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
   /** The words by the ball where a shot stopped. o: {putt, kind ("ok"|"water"|"off"), holed, ace, gimme, pickedUp, pickup,
-      club, carry, total, lie, ftLeft, ran, wind}. Returns {text, pen}: pen is true when the result cost a stroke. */
+      club, carry, total, lie, ftLeft, ran, wind, swing (a line from swingWords)}. Returns {text, pen}: pen is true when the result cost a stroke. */
   function shotLabel(o) {
     if (o.pickedUp) return { text: "Picked up at " + o.pickup, pen: false };
     if (o.holed) return { text: o.ace ? "Hole in one!" : "In the hole!", pen: false };
@@ -486,6 +496,7 @@
     if (o.kind === "off") return { text: "Off the course! +1 stroke, play again from the same spot", pen: true };
     if (o.putt) return { text: o.lie === "Green" ? o.ftLeft + " ft left" + (o.ran ? " · it kept running" : "") : "Off the green · " + o.lie, pen: false };
     let t = o.club + " · " + o.carry + " carry · " + o.total + " · " + o.lie;
+    if (o.swing) return { text: t + "\n" + o.swing + (o.wind ? " · " + o.wind : ""), pen: false };   // the swing line second: two lines in all
     if (o.wind) t += " · " + o.wind;
     return { text: t, pen: false };
   }
@@ -496,7 +507,7 @@
 
   return {
     YD, FT, BAG_ORDER, DEFAULT_BAG, WEDGES, MIN_LEARN, MAX_POWER, CUP_R, GIMME_M, LIE_ROLL,
-    learnedBag, aimPoint, pickClub, simLie, nextShotFactor, swingFromGesture, powerCurve, simulateShot,
+    learnedBag, aimPoint, pickClub, simLie, nextShotFactor, swingFromGesture, swingWords, powerCurve, simulateShot,
     decelFor, puttSpeed, rollBall, puttFromSwing, puttScaleFt, holeStrokes,
     windEffect, windTotalMul, playsLike, windWords, caddyWindLine, holeWind, parseForecast, windForHole,
     compassName, compassShort, EXPOSURE, MIN_PER_HOLE,
