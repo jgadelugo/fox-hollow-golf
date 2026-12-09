@@ -89,9 +89,51 @@ About 10 lines. Build on origin/main (8affbcb or later), which already has the c
    - **Which club off the tee?** plays the tee shot 500 times with each of 2–3 clubs and your spread, scores where they finish with a simple strokes-to-hole-out table by distance and lie, and shows the average ("Driver 4.6 · 5W 4.3"). The table is a rough amateur baseline, labelled as an estimate.
 3. **Extras.**
    - Behind-the-ball view: tilt the map (MapLibre pitch, turned off today with `pitchWithRotate: false`) for the swing, flat for the flight.
-   - Tomorrow's wind from a public forecast, for the course centre in `COURSE_LIST` (no personal data), shown as a number and applied to the flight.
+   - Wind: typed in or from the forecast for your tee time, applied to the flight, with plays-like distances. See **Wind** below.
    - Uphill / downhill on full shots: extend `build_greens.py --course <id>` to a coarse elevation grid of the whole course (same USGS service) and add a plays-like distance. One script change covers every pack.
    - Trees, if decision 4 says so.
+
+## Wind (Phase 3)
+
+Added 2026-12-08 from a side chat with the owner. Not built.
+
+**Where the wind comes from**
+- Typed in by hand first, e.g. "20 mph from E", with optional gusts. Needs no network, and lets you enter what the forecast on the news said.
+- Then a forecast: the [Open-Meteo](https://open-meteo.com/) hourly forecast (free, no key, CORS), with `wind_speed_10m`, `wind_direction_10m` and `wind_gusts_10m` in mph, up to about 16 days ahead. The request carries only the course centre (from `COURSE_LIST`) and the date, nothing about the player.
+- You pick the date and tee time. Each hole uses the forecast hour nearest when you'd start it, at about 13 minutes a hole (from an 8:00 tee time, hole 10 starts about 9:57, so it uses the 10:00 hour).
+- The forecast is kept in localStorage (`golf.<id>.wind.v1`, with the time it was fetched), so it still works on the course without signal. `sw.js` doesn't cache it: its fetch handler only covers the site's own files, the map library and the tiles.
+- Weather services give the direction the wind blows **from**. The screen always says "from the east", never just "east", so it can't be read backwards.
+
+**Exposure.** The forecast is for 10 m up in open ground, and the course packs have no trees, so the raw number overstates what a golfer feels.
+- At first: one exposure factor, 0.75 of the 10 m wind by default, and the screen says so ("forecast 24 mph, playing as 18 here").
+- Later: a factor per hole, from tree cover (if trees are added to the packs, decision 4), how open the hole is to the wind direction, and elevation. Possibly also a "this hole felt calmer / windier" setting saved per hole.
+
+**On the map**
+- A wind arrow in the sim's top bar, turned to match the map (each hole is turned to play bottom to top, so "up" is toward the green), labelled like "18 mph · into, from the right · gusts 26".
+- Faint streaks drifting across the map in the wind's direction.
+
+**Physics** (`windEffect` in `sim-logic.js`, with tests)
+- Split the wind into the part along the shot and the part across it, relative to the shot's own line (`bearing(ball, aim)`), not the hole's.
+- Headwind: about −1% carry per mph. Tailwind: about +0.5% carry per mph, plus a little more roll.
+- Crosswind: drift of about 1 yd per mph for every 100 yds of carry, more for the driver and for high shots (wedges).
+- Gusts: each shot draws a wind somewhere between the steady speed and the gust speed.
+- No wind on putts.
+- `simulateShot` takes the result as one more input next to `factor`, so a calm day (no wind) plays exactly as Phase 1 does today.
+- Tests: into and down the wind change carry by those rates; a wind from the right moves the ball left, by more with a longer carry; gusts stay between the two speeds; putts ignore wind; zero wind gives the Phase 1 result unchanged.
+
+**Advice**
+- Plays-like distances on the bag chips (`clubYds` already folds in the lie; the wind goes in the same place), and `pickClub` picks from them.
+- A caddy line: "Into 15, off the right: plays 168, take 5i, aim 12 yds right".
+- An optional **Wind aim** that moves the target marker to allow for the wind.
+- The wind is saved with each hole's plan (Phase 2's `golf.<id>.plan.v1`).
+- On the day, the play screen's **To the pin** mode shows the plays-like number from the forecast next to the real yardage.
+
+**Order**
+1. Wind typed in by hand, the physics, the arrow, and plays-like distances.
+2. The forecast for a date and tee time, one hour per hole.
+3. Wind aim, and the wind saved with each hole's plan.
+4. Plays-like distances on the play screen on the day.
+5. Exposure per hole.
 
 ## Build (Phase 1)
 
@@ -127,6 +169,7 @@ Rules for every unit (from the play layer, still true):
 - **Greens only for elevation.** Full shots ignore uphill and downhill until Phase 3.
 - **A model, not a launch monitor.** Good for learning the holes and choosing clubs and targets, not for exact yardages.
 - **Imagery offline.** Holes you haven't opened with signal show outlines without the satellite photo, the same as the shot map.
+- **Wind forecasts** (Phase 3) are unreliable more than 2–3 days out. The screen should show when the forecast was fetched, and how far ahead it is.
 
 ## Decisions (defaults in bold)
 
