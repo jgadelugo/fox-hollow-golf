@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css">
 <link rel="stylesheet" href="play.css">
 <link rel="stylesheet" href="sim.css">
+<link rel="stylesheet" href="sim-group.css">
 <style>
 :root {
   --bg: #f4f5f1;
@@ -1511,6 +1512,10 @@ if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) navigat
 <script src="play-logic.js"></script>
 <script src="sim-logic.js"></script>   <!-- before play.js: its Tee mode words the saved plan -->
 <script src="play.js"></script>
+<script src="characters.js"></script>   <!-- the golfer characters; sim.js draws them -->
+<script src="sim-group.js"></script>    <!-- pass-and-play: the model, the cards and the banter -->
+<script src="sim-group-ui.js"></script>
+<script src="sim-banter.js"></script>
 <script src="sim.js"></script>
 <script src="layout-debug.js"></script>   <!-- ?debug=1 outlines anything that runs off a phone screen -->
 </body>

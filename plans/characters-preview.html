@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golfer characters: preview</title>
+<style>
+  body { margin: 0; padding: 14px; background: #10161c; color: #e8edf2; font: 14px/1.4 system-ui, -apple-system, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 26px 0 8px; border-bottom: 1px solid #2a3642; padding-bottom: 4px; }
+  p.note { color: #9db0c2; margin: 4px 0 10px; max-width: 760px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  .bar button { background: #1d2833; color: #e8edf2; border: 1px solid #38485a; border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
+  .bar button.on { background: #2f6fe8; border-color: #2f6fe8; }
+
+  /* ---- copied from sim.css (the three poses), plus the proposed cheer and sulk ---- */
+  .sim-golfer { pointer-events: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); display: inline-block; line-height: 0; }
+  .sim-golfer .sg-club { transform-box: view-box; transform-origin: 15px 17px; transition: transform .16s ease-out; }
+  .sim-golfer.addr .sg-club { transform: rotate(0deg); }
+  .sim-golfer.top .sg-club { transform: rotate(-150deg); transition-duration: .3s; }
+  .sim-golfer.finish .sg-club { transform: rotate(165deg); transition-duration: .14s; }
+  /* proposed: see plans/characters.md */
+  .sim-golfer.cheer svg { animation: sg-hop .55s ease-out 3; transform-origin: 50% 100%; }
+  .sim-golfer.cheer .sg-club { transform: rotate(200deg); animation: sg-wave .3s ease-in-out infinite alternate; }
+  .sim-golfer.cheer .sg-fx-cheer { opacity: 1; animation: sg-twinkle .5s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+  .sim-golfer.sulk svg { transform: rotate(-5deg) translateY(1px); transform-origin: 50% 100%; }
+  .sim-golfer.sulk .sg-club { transform: rotate(28deg); }
+  .sim-golfer.sulk .sg-fx-sulk { opacity: 1; }
+  @keyframes sg-hop { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-6px); } }
+  @keyframes sg-wave { from { transform: rotate(186deg); } to { transform: rotate(214deg); } }
+  @keyframes sg-twinkle { from { transform: scale(.7); } to { transform: scale(1.15); } }
+  @media (prefers-reduced-motion: reduce) { .sim-golfer.cheer svg, .sim-golfer.cheer .sg-club, .sim-golfer.cheer .sg-fx-cheer { animation: none; } }
+
+  /* ---- backgrounds ---- */
+  .bg-green { background:
+      radial-gradient(circle at 20% 30%, #1d4a26 0 6px, transparent 7px), radial-gradient(circle at 70% 60%, #17401f 0 8px, transparent 9px),
+      radial-gradient(circle at 45% 80%, #235a2e 0 5px, transparent 6px), radial-gradient(circle at 85% 20%, #1a4523 0 7px, transparent 8px), #1f4d2a; background-size: 46px 46px; }
+  .bg-sand { background: radial-gradient(ellipse at 20% 80%, #3b6f8f 0 14px, transparent 15px), radial-gradient(circle at 80% 30%, #cdb98a 0 5px, transparent 6px), linear-gradient(135deg, #d8c79a, #c2ae7c); background-size: 60px 60px, 30px 30px, 100% 100%; }
+  .bg-fair { background: repeating-linear-gradient(90deg, #5f9a45 0 16px, #6aa74e 16px 32px); }
+  .bg-water { background: linear-gradient(160deg, #2c5f86, #3a77a0); }
+  .tile { display: inline-flex; align-items: flex-end; justify-content: center; border-radius: 6px; padding: 6px 4px 2px; }
+  .tile.big { padding: 10px 8px 4px; }
+  .big .sim-golfer svg { width: 102px; height: 138px; }
+
+  table.grid { border-collapse: collapse; }
+  table.grid th, table.grid td { padding: 3px 4px; text-align: center; vertical-align: bottom; }
+  table.grid th.n { text-align: left; color: #cfe0ee; white-space: nowrap; }
+  .row3 { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; }
+  .card { background: #151d25; border: 1px solid #263340; border-radius: 10px; padding: 10px; margin: 8px 0; }
+  .card h3 { margin: 0 0 2px; font-size: 15px; } .card .kind { font-size: 11px; color: #8fb; text-transform: uppercase; letter-spacing: .05em; }
+  .card .bio { color: #aab9c7; font-size: 13px; margin: 2px 0 8px; max-width: 520px; }
+  .lab { font-size: 11px; color: #8fa2b5; text-align: center; }
+  .cell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+
+  /* ---- picker mock, on a 375 px (and a 320 px) phone ---- */
+  .phones { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+  .phone { background: #0d1117; border: 2px solid #38485a; border-radius: 22px; padding: 12px 0; box-sizing: content-box; }
+  .phone .scr { background: #f4f1e8; color: #1c2a1f; padding: 12px; min-height: 360px; border-radius: 4px; }
+  .phone h4 { margin: 0 0 8px; font-size: 17px; }
+  .prow { background: #fff; border-radius: 12px; padding: 10px 0 8px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .prow .top { display: flex; align-items: center; gap: 8px; padding: 0 10px 6px; }
+  .prow .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #1b2430; flex: none; }
+  .prow input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 6px 8px; border: 1px solid #c7cfc2; border-radius: 8px; }
+  .picker { display: flex; gap: 6px; overflow-x: auto; padding: 4px 10px 6px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .picker::-webkit-scrollbar { display: none; }
+  .pk { flex: none; width: 66px; scroll-snap-align: center; border: 2px solid transparent; border-radius: 12px; background: #3a6b46; padding: 6px 2px 4px; text-align: center; font: inherit; color: #1c2a1f; cursor: pointer; }
+  .pk .art { display: flex; justify-content: center; align-items: flex-end; height: 50px; }
+  .pk .art .sim-golfer svg { display: block; }
+  .pk .nm { font-size: 11px; line-height: 1.15; margin-top: 3px; color: #fff; font-weight: 600; min-height: 26px; display: flex; align-items: center; justify-content: center; }
+  .pk[aria-pressed="true"] { border-color: #ffd84a; background: #2a5a37; box-shadow: 0 0 0 2px #fff inset; }
+  .pk[aria-pressed="true"] .nm { color: #ffd84a; }
+  .bio-line { font-size: 12px; color: #4a5a4e; padding: 0 12px; min-height: 32px; }
+  .hint { font-size: 12px; color: #6b7a6f; padding: 0 10px 2px; }
+</style>
+</head>
+<body>
+<h1>Golfer characters</h1>
+<p class="note">Everything here is drawn by <code>../characters.js</code> (<code>SimCharacters.svg(id, color)</code>). Poses use the sim.css classes <code>addr</code>, <code>top</code>, <code>finish</code>; <code>cheer</code> and <code>sulk</code> are proposed extras (CSS above, copied in plans/characters.md).</p>
+
+<h2>1. Real size (34 x 46), every character in the four player colours</h2>
+<div id="s1"></div>
+
+<h2>2. Poses, real size and 3x</h2>
+<div class="bar" id="colorbar"></div>
+<div class="bar" id="bgbar"></div>
+<div id="s2"></div>
+
+<h2>3. The picker on the players card (iPhone width)</h2>
+<p class="note">A row of tiles that scrolls sideways. The selected tile is outlined in gold. Name under each golfer; the bio of the selected one sits under the row. Tap to pick; the tile is at least 66 by 90 px. Left: 375 px (iPhone). Right: 320 px (iPhone SE, first generation).</p>
+<div class="phones" id="s3"></div>
+
+<script src="../characters.js"></script>
+<script>
+(function () {
+  const SC = window.SimCharacters, COLORS = SC.COLORS, names = Object.keys(COLORS);
+  const golfer = (id, color, cls) => `<span class="sim-golfer ${cls || "addr"}">${SC.svg(id, color)}</span>`;
+  const $ = s => document.querySelector(s);
+
+  // 1. grid
+  let h = "";
+  [["bg-green", "Dark green (trees)"], ["bg-sand", "Sand and water"], ["bg-fair", "Fairway"]].forEach(([bg, label]) => {
+    h += `<h3 style="font-size:13px;color:#9db0c2;margin:14px 0 4px">${label}</h3><table class="grid"><tr><th></th>${names.map(n => `<th class="lab">${n}</th>`).join("")}</tr>`;
+    SC.list.forEach(ch => {
+      h += `<tr><th class="n">${ch.name}</th>${names.map(n => `<td><span class="tile ${bg}">${golfer(ch.id, COLORS[n])}</span></td>`).join("")}</tr>`;
+    });
+    h += `</table>`;
+  });
+  $("#s1").innerHTML = h;
+
+  // 2. poses
+  let color = "red", bg = "bg-green";
+  const POSES = ["addr", "top", "finish", "cheer", "sulk"];
+  function btns(el, items, cur, fn) { el.innerHTML = items.map(([k, l]) => `<button data-k="${k}" class="${k === cur ? "on" : ""}">${l}</button>`).join(""); el.onclick = e => { const k = e.target.dataset.k; if (k) fn(k); }; }
+  function s2() {
+    btns($("#colorbar"), names.map(n => [n, n]), color, k => { color = k; s2(); });
+    btns($("#bgbar"), [["bg-green", "Dark green"], ["bg-sand", "Sand"], ["bg-fair", "Fairway"], ["bg-water", "Water"]], bg, k => { bg = k; s2(); });
+    $("#s2").innerHTML = SC.list.map(ch => `<div class="card"><h3>${ch.name}</h3><div class="kind">${ch.kind}${ch.pd ? " (public domain)" : ""}</div><div class="bio">${ch.bio}</div>` +
+      `<div class="row3">${POSES.map(p => `<div class="cell"><span class="tile ${bg}">${golfer(ch.id, COLORS[color], p)}</span><span class="lab">${p}</span></div>`).join("")}</div>` +
+      `<div class="row3" style="margin-top:6px">${POSES.map(p => `<div class="cell"><span class="tile big ${bg}">${golfer(ch.id, COLORS[color], p)}</span><span class="lab">${p} 3x</span></div>`).join("")}</div></div>`).join("");
+  }
+  s2();
+
+  // 3. picker mock
+  function phone(w) {
+    const players = [["Me", "red", "classic"], ["Dana", "blue", "wizard"], ["Joe", "yellow", "yeti"], ["Sam", "white", "hen"]];
+    const id = "ph" + w;
+    let html = `<div><div class="lab" style="margin-bottom:4px">${w}px wide</div><div class="phone" style="width:${w}px"><div class="scr">` +
+      `<h4>Players</h4>`;
+    players.forEach((p, i) => {
+      html += `<div class="prow" data-i="${i}"><div class="top"><span class="dot" style="background:${COLORS[p[1]]}"></span><input value="${p[0]}" aria-label="Player ${i + 1} name"></div>` +
+        `<div class="picker" role="listbox" aria-label="Character for ${p[0]}"></div><div class="bio-line"></div></div>`;
+    });
+    html += `<div class="hint">Swipe a row to see more characters.</div></div></div></div>`;
+    return { id, html, players };
+  }
+  const root = $("#s3");
+  [375, 320].forEach(w => {
+    const ph = phone(w), wrap = document.createElement("div"); wrap.innerHTML = ph.html; root.appendChild(wrap.firstChild);
+    const rows = root.lastChild.querySelectorAll(".prow");
+    rows.forEach((row, i) => {
+      const p = ph.players[i], pk = row.querySelector(".picker"), bioEl = row.querySelector(".bio-line");
+      let sel = p[2];
+      function draw() {
+        pk.innerHTML = SC.list.map(ch => `<button class="pk" role="option" aria-pressed="${ch.id === sel}" data-id="${ch.id}"><span class="art">${golfer(ch.id, COLORS[p[1]])}</span><span class="nm">${ch.name}</span></button>`).join("");
+        const c = SC.get(sel); bioEl.innerHTML = `<b>${c.name}.</b> ${c.bio}`;
+      }
+      pk.onclick = e => { const b = e.target.closest(".pk"); if (b) { const x = pk.scrollLeft; sel = b.dataset.id; draw(); pk.scrollLeft = x; } };
+      draw();
+      const cur = pk.querySelector('[aria-pressed="true"]'); if (cur) pk.scrollLeft = Math.max(0, cur.offsetLeft - 90);
+    });
+  });
+})();
+</script>
+</body>
+</html>
