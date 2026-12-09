@@ -6,7 +6,7 @@ body.simming .top, body.simming #panel, body.simming .mapctl, body.simming .maph
 body.simming .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 body.simming #map { top: var(--sim-top, 0px); bottom: var(--sim-bot, 0px); }
 body.simming .mapwrap { overflow: hidden; }   /* nothing in the sim may make the page wider than the screen */
-body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bottom: auto; z-index: 60; max-width: min(92vw, 460px); white-space: normal; }
+body.simming .toast { position: fixed; top: auto; bottom: calc(var(--sim-bot, 0px) + 8px); z-index: 60; max-width: min(92vw, 460px); white-space: normal; }
 
 #sim .sim-top, #sim .sim-bot { position: absolute; left: 0; right: 0; z-index: 8; background: var(--panel); }
 #sim .sim-top { top: 0; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); overflow: hidden;
@@ -59,7 +59,7 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
 #sim .sim-cmpc { flex: 0 0 auto; min-height: 40px; padding: 0 10px; font-size: 14px; white-space: nowrap; border-radius: 8px; display: inline-flex; align-items: center; gap: 4px; }
 #sim .sim-cmpc.best { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 #sim .sim-cmpc.wait { color: var(--muted); }
-#sim .sim-cmp small { color: var(--muted); font-size: 12px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#sim .sim-cmp small { color: var(--muted); font-size: 12px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-height: 2.4em; align-self: start; }   /* the clamp alone let a half third line show in WebKit */
 #sim .sim-plan { display: grid; gap: 4px; justify-items: center; }
 #sim .sim-plan span { color: var(--muted); font-size: 13px; }
 #sim .sc .sim-pl { font-size: 11px; font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: clip; white-space: nowrap; }
@@ -102,7 +102,7 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
 #sim .sim-big { font-size: 56px; font-weight: 800; line-height: 1; }
 #sim .sim-name { font-size: 20px; font-weight: 700; color: var(--ink); }
 /* Colour by result, calm: green only for under par, plain for par, muted for a bogey, soft red for double or worse. */
-#sim .sim-name.under { color: var(--good); }
+#sim .sim-name.under { color: var(--good); color: color-mix(in srgb, var(--good) 70%, var(--ink)); }   /* a touch deeper than the plain green: 4.5:1 on the card */
 #sim .sim-name.over { color: var(--muted); }
 #sim .sim-name.dbl { color: var(--bad); }
 #sim .sim-cardin button { min-height: 48px; font-size: 16px; font-weight: 600; }
@@ -139,3 +139,34 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
 #sim .sim-wsum { text-align: left; line-height: 1.35; }
 #sim .sim-wnote { color: var(--muted); font-size: 12px; line-height: 1.35; margin: 0; }
 #sim .sim-wnote.warn { color: var(--pen); font-weight: 600; }
+/* The result by the ball: it stays until the next swing, off the green, and is said aloud by #simLive. */
+.sim-result { pointer-events: none; max-width: min(240px, 70vw); padding: 4px 9px; border-radius: 10px; text-align: center; white-space: normal;
+  font: 600 13px/1.3 system-ui, sans-serif; background: var(--panel); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.sim-result.pen { color: var(--bad); border: 2px solid var(--bad); font-weight: 700; }
+#sim .sim-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Hole finished: a short card that slides up from the bottom, over the bottom sheet, so the last putt and the green stay in view. */
+#sim .sim-card.holecard { inset: auto 0 0 0; display: block; padding: 0; background: none; pointer-events: none; transition: transform .35s ease-out; }
+#sim .sim-card.holecard.rising { transform: translateY(105%); transition: none; }
+#sim .sim-card.holecard .sim-cardin { pointer-events: auto; width: 100%; border-radius: 16px 16px 0 0; padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px)); gap: 6px;
+  grid-template-columns: auto 1fr; align-items: center; column-gap: 14px; box-shadow: 0 -6px 24px rgba(0,0,0,.35); max-height: none; min-height: var(--sim-bot, 0px); align-content: center; box-sizing: border-box; }
+#sim .sim-card.holecard .sim-cardin > * { grid-column: 1 / -1; }
+#sim .sim-card.holecard .sim-cardin > :nth-child(1) { grid-column: 2; grid-row: 1; text-align: left; }
+#sim .sim-card.holecard .sim-cardin > :nth-child(2) { grid-column: 1; grid-row: 1 / span 3; font-size: 44px; }
+#sim .sim-card.holecard .sim-cardin > :nth-child(3) { grid-column: 2; grid-row: 2; text-align: left; font-size: 18px; }
+#sim .sim-card.holecard .sim-cardin > :nth-child(4) { grid-column: 2; grid-row: 3; text-align: left; }
+#sim .sim-card.holecard .sim-cardin button { min-height: 44px; font-size: 15px; }
+@media (max-height: 460px) { #sim .sim-card.holecard .sim-cardin > :nth-child(1) { display: none; } }
+@media (prefers-reduced-motion: reduce) { #sim .sim-card.holecard { transition: none; } }
+
+/* A phone on its side: the sheet docks to the right under the top bar, so the map keeps the full height on the left
+   (below it, the map was a strip about 100 px tall). layout() in sim.js publishes the sheet's width as --sim-side. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.simming #map { bottom: 0; right: var(--sim-side, 0px); }
+  body.simming .toast { bottom: 8px; left: calc((100vw - var(--sim-side, 0px)) / 2); max-width: min(56vw, 420px); }
+  #sim .sim-bot { top: var(--sim-top, 0px); left: auto; width: min(380px, 48vw); border-top: 0; border-left: 1px solid var(--line); align-content: end; overflow-y: auto; }
+  #sim .sim-tip { bottom: auto; top: 4px; left: auto; right: calc(100% + 8px); width: min(360px, 44vw); margin: 0; }
+  #sim .sim-card.holecard { inset: var(--sim-top, 0px) 0 0 auto; width: var(--sim-side, 380px); }
+  #sim .sim-card.holecard .sim-cardin { height: 100%; min-height: 0; border-radius: 16px 0 0 0; overflow-y: auto; }
+  #sim .sim-card.holecard.rising { transform: translateX(105%); }
+}

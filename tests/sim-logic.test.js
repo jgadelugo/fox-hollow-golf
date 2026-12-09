@@ -516,3 +516,17 @@ for (const { id, course } of COURSES) {
     assert.ok(((S.bearingOf(calm.land, w.land) - brg + 540) % 360) - 180 < 0, "pushed left of the line");
   });
 }
+
+test("shotLabel: full shots, putts, penalties and the end of a hole", () => {
+  const full = { club: "Driver", carry: 198, total: 228, lie: "Rough" };
+  assert.deepStrictEqual(S.shotLabel(full), { text: "Driver · 198 carry · 228 · Rough", pen: false });
+  assert.strictEqual(S.shotLabel({ ...full, wind: "into the wind" }).text, "Driver · 198 carry · 228 · Rough · into the wind");
+  assert.strictEqual(S.shotLabel({ putt: true, lie: "Green", ftLeft: 6 }).text, "6 ft left");
+  assert.strictEqual(S.shotLabel({ putt: true, lie: "Green", ftLeft: 9, ran: true }).text, "9 ft left · it kept running");
+  assert.strictEqual(S.shotLabel({ putt: true, lie: "Rough" }).text, "Off the green · Rough");
+  const w = S.shotLabel({ ...full, kind: "water" }); assert.ok(w.pen && /Water/.test(w.text) && /\+1 stroke/.test(w.text));
+  assert.ok(S.shotLabel({ ...full, kind: "off" }).pen);
+  assert.strictEqual(S.shotLabel({ holed: true, ace: true }).text, "Hole in one!");
+  assert.strictEqual(S.shotLabel({ holed: true }).text, "In the hole!");
+  assert.strictEqual(S.shotLabel({ pickedUp: true, pickup: 10 }).text, "Picked up at 10");
+});
