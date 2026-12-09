@@ -99,7 +99,7 @@ npx playwright install webkit    # once: the WebKit browser
 npm run test:layout
 ```
 
-It opens the app in WebKit as an iPhone SE, 15, 15 Pro Max and 15 turned sideways. It walks each one through the states a round goes through: play screen, mid-round map, ⋯ menu open, all holes, green view, a long round name, practice round, the other courses, and the group page. On each it measures three things:
+It opens the app in WebKit as an iPhone SE, 15, 15 Pro Max and 15 turned sideways. It walks each one through the states a round goes through: play screen, mid-round map, ⋯ menu open, all holes, green view, a long round name, practice round and a swing in it (the golfer must stay by the ball), the other courses, and the group page. On each it measures three things:
 
 - the page is no wider than the screen;
 - nothing runs off screen or is cut off;

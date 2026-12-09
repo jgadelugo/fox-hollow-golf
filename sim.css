@@ -94,9 +94,9 @@ body.simming .toast { position: fixed; top: calc(var(--sim-top, 0px) + 8px); bot
 .sim-aimlbl { pointer-events: none; }
 .sim-golfer { pointer-events: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); }
 .sim-golfer .sg-club { transform-box: view-box; transform-origin: 15px 17px; transition: transform .16s ease-out; }
-.sim-golfer.addr .sg-club { transform: rotate(0deg); }
-.sim-golfer.top .sg-club { transform: rotate(-150deg); transition-duration: .3s; }
-.sim-golfer.finish .sg-club { transform: rotate(165deg); transition-duration: .14s; }
+.sim-golfer.sg-addr .sg-club { transform: rotate(0deg); }
+.sim-golfer.sg-top .sg-club { transform: rotate(-150deg); transition-duration: .3s; }
+.sim-golfer.sg-finish .sg-club { transform: rotate(165deg); transition-duration: .14s; }
 
 /* The wind: a badge on the map (tap for the wind card) and the card's own controls. */
 #sim .sim-wind { position: absolute; z-index: 7; left: max(8px, env(safe-area-inset-left, 0px)); top: calc(var(--sim-top, 0px) + 8px); max-width: min(62vw, 240px);

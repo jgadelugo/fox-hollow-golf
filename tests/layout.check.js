@@ -46,6 +46,43 @@ const midRound = page => page.evaluate(() => {
   mapTap(at(0.55)); mapTap(at(0.8));
 });
 const toDetails = page => page.evaluate(() => window.Play.hide(true));
+/** In the practice round, the golfer must stand by the ball through the swing: at the top of the backswing and while
+    the ball flies. (A pose class once wiped the marker's own classes and the golfer left the screen mid-swing.) */
+async function swingCheck(page) {
+  const probs = [];
+  const golfer = async when => {
+    const r = await page.evaluate(() => {
+      const g = document.querySelector(".sim-golfer"), b = document.querySelector(".sim-ball");
+      if (!g || !b) return null;
+      const gr = g.getBoundingClientRect(), br = b.getBoundingClientRect();
+      return { w: gr.width, gx: gr.left + gr.width / 2, gy: gr.bottom, bx: br.left + br.width / 2, by: br.top + br.height / 2, shown: getComputedStyle(g).display !== "none", mk: g.classList.contains("maplibregl-marker") };
+    });
+    if (!r) { probs.push(`${when}: no golfer or ball on the map`); return; }
+    if (!r.mk) probs.push(`${when}: the golfer lost its map-marker classes (MapLibre no longer positions it)`);
+    if (!r.shown || !r.w) probs.push(`${when}: the golfer is hidden`);
+    else if (Math.hypot(r.gx - r.bx, r.gy - r.by) > 60) probs.push(`${when}: the golfer is ${Math.round(Math.hypot(r.gx - r.bx, r.gy - r.by))}px from where the ball was`);
+  };
+  const pad = await page.locator("#simPad").boundingBox();
+  const x = pad.x + pad.width / 2, y = pad.y + 10;
+  await page.mouse.move(x, y); await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(x, y + 9 * i);
+  await golfer("top of the backswing");
+  const ball = await page.evaluate(() => { const b = document.querySelector(".sim-ball").getBoundingClientRect(); return [b.left, b.top]; });
+  for (let i = 1; i <= 4; i++) await page.mouse.move(x, y + 90 - 35 * i);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  // In flight the ball has moved on: compare with where it was hit from.
+  const r = await page.evaluate(([bx, by]) => {
+    const g = document.querySelector(".sim-golfer"); if (!g) return null;
+    const gr = g.getBoundingClientRect();
+    return { w: gr.width, d: Math.hypot(gr.left + gr.width / 2 - bx, gr.bottom - by), mk: g.classList.contains("maplibregl-marker") };
+  }, ball);
+  if (r && !r.mk) probs.push("in flight: the golfer lost its map-marker classes (MapLibre no longer positions it)");
+  if (!r || !r.w) probs.push("in flight: the golfer is hidden");
+  else if (r.d > 70) probs.push(`in flight: the golfer is ${Math.round(r.d)}px from where the ball was hit`);
+  await page.waitForFunction(() => !document.querySelector("#simPad.off"), null, { timeout: 15000 }).catch(() => {});
+  return probs;
+}
 const STATES = [
   { name: "play-fresh", url: "", run: async () => {} },
   { name: "play-midround", url: "", run: midRound },
@@ -57,6 +94,7 @@ const STATES = [
   { name: "map-long-name", url: "", run: async p => { await midRound(p); await toDetails(p);
     await p.evaluate(() => { const i = document.getElementById("rName"); i.value = "Saturday morning with Dad and the whole crew"; i.dispatchEvent(new Event("input")); }); } },
   { name: "practice-round", url: "?sim=1", run: async () => {} },
+  { name: "practice-swing", url: "?sim=1", run: async p => { await p.waitForTimeout(1500); return swingCheck(p); } },
   { name: "spooky-brook-map", url: "?course=spooky-brook", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "grassy-hill-map", url: "?course=grassy-hill", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "group-page", url: "group/", run: async () => {}, plain: true },
@@ -108,11 +146,11 @@ async function measure(page) {
         const errors = [];
         page.on("pageerror", e => errors.push(e.message));
         const tag = `${engineName} · ${phone} · ${st.name}`;
-        let res;
+        let res, extra = [];
         try {
           await page.goto(base + st.url, { waitUntil: "domcontentloaded" });
           if (!st.plain) await ready(page);
-          await st.run(page);
+          extra = (await st.run(page)) || [];
           await page.waitForTimeout(400);   // let renders and transitions settle
           res = await measure(page);
           const want = dev.viewport.width;
@@ -121,7 +159,7 @@ async function measure(page) {
         } catch (e) {
           res = { problems: ["could not run: " + e.message.split("\n")[0]] };
         }
-        res.problems.push(...errors.map(m => "page error: " + m));
+        res.problems.push(...extra, ...errors.map(m => "page error: " + m));
         ran++;
         if (res.problems.length) {
           failed++;

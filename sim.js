@@ -267,7 +267,7 @@
     if (!done || !H().shots.some(s => s.holed || s.gimme)) {
       ballM = mk(el("sim-ball"), b);
     }
-    const gEl = el("sim-golfer addr"); gEl.innerHTML = GOLFER;
+    const gEl = el("sim-golfer sg-addr"); gEl.innerHTML = GOLFER;
     golferM = mk(gEl, b, { anchor: "bottom", offset: [-16, 6] });
     if (aim && !done) {
       const a = el("sim-aim"); a.title = "Your target: drag it, or tap the map";
@@ -279,6 +279,13 @@
       simMarkers.push(aimLbl);
       placeAimLabel();
     }
+  }
+  /** The golfer's pose: addr, top (of the backswing) or finish. Only the pose class changes: the element also carries
+      MapLibre's marker classes, which position it, and a pose named plain "top" was hidden by the rule that hides
+      the app header (.top) during the practice round. Overwriting className lost both, and the golfer left the screen. */
+  function pose(p) {
+    const e = golferM && golferM.getElement(); if (!e) return;
+    e.classList.remove("sg-addr", "sg-top", "sg-finish"); e.classList.add("sg-" + p);
   }
   function placeAimLabel() {
     if (!aimLbl || !aim) return;
@@ -605,7 +612,7 @@
     if (busy || H().done || card) return;
     try { padEl.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety: the drag still works inside the pad */ }
     g = { x0: e.clientX, y0: e.clientY, low: { x: e.clientX, y: e.clientY }, phase: "back", pts: [], scaleFt: onGreen() ? SL.puttScaleFt(meters(ballPos(), pin()) / SL.FT) : 0 };
-    if (golferM) golferM.getElement().className = "sim-golfer addr";
+    pose("addr");
     e.preventDefault();
   }
   function padMove(e) {
@@ -621,7 +628,7 @@
     const pull = Math.max(0, g.low.y - g.y0), power = Math.min(SL.MAX_POWER, pull / MAXPULL);
     meterEl.style.width = (power / SL.MAX_POWER * 100) + "%";
     padEl.classList.toggle("over", power > 1);
-    if (golferM) golferM.getElement().className = "sim-golfer " + (power > 0.25 ? "top" : "addr");
+    pose(power > 0.25 ? "top" : "addr");
     if (onGreen()) { const ft = Math.round(power * g.scaleFt); padTxt.textContent = `Like ${an(ft)} ${ft} ft putt on flat ground${power > 1 ? " · past the scale" : ""}`; }
     else {
       const yds = Math.round(bag()[club].total * SL.powerCurve(power).dist * factor().dist * windMul(club));
@@ -631,12 +638,12 @@
   function padUp(e) {
     if (!g) return;
     const s = g; g = null;
-    if (s.phase !== "flick") { padIdle(); if (golferM) golferM.getElement().className = "sim-golfer addr"; if (s.low.y - s.y0 > 10) toast("Now flick up to swing"); return; }
+    if (s.phase !== "flick") { padIdle(); pose("addr"); if (s.low.y - s.y0 > 10) toast("Now flick up to swing"); return; }
     const up = { x: e.clientX, y: e.clientY }, dx = up.x - s.low.x, dy = up.y - s.low.y, L = Math.hypot(dx, dy) || 1;
     let wander = 0;
     s.pts.forEach(p => { const cr = (dx * (p.y - s.low.y) - dy * (p.x - s.low.x)) / L; if (Math.abs(cr) > Math.abs(wander)) wander = cr; });
     const sw = SL.swingFromGesture({ pull: Math.max(0, s.low.y - s.y0), maxPull: MAXPULL, dx, dy, wander });
-    if (!sw) { padIdle(); if (golferM) golferM.getElement().className = "sim-golfer addr"; toast("Drag down further, then flick up quickly"); return; }
+    if (!sw) { padIdle(); pose("addr"); toast("Drag down further, then flick up quickly"); return; }
     onGreen() ? hitPutt(sw, s.scaleFt) : hit(sw);
   }
 
@@ -693,8 +700,7 @@
   /** Fly (or roll) the ball along its path, then call done. */
   function play(path, done) {
     busy = true; paint();
-    const gEl = golferM && golferM.getElement();
-    if (gEl) gEl.className = "sim-golfer finish";
+    pose("finish");
     const flight = path.flight, N = flight.length - 1;
     const lenM = flight.reduce((a, p, i) => i ? a + meters(flight[i - 1], p) : 0, 0);
     const T = path.putt ? Math.min(2600, 500 + lenM * 130) : Math.min(2300, 700 + lenM * 4.5);
