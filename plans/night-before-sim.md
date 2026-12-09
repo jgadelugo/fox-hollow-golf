@@ -1,6 +1,6 @@
 # Night before: play the course on your phone before you play it for real
 
-Status: written 2026-12-08 and updated the same day for the any-course work (`?course=`, course packs in `courses/<id>/`, merged on origin/main in 8affbcb). **Phase 1 built 2026-12-08** with the default decisions (bold below): `sim-logic.js`, `sim.js`, `sim.css`, `tests/sim-logic.test.js`. **Phase 2 built 2026-12-08** (see "As built" under Phases). Phase 3 not started.
+Status: written 2026-12-08 and updated the same day for the any-course work (`?course=`, course packs in `courses/<id>/`, merged on origin/main in 8affbcb). **Phase 1 built 2026-12-08** with the default decisions (bold below): `sim-logic.js`, `sim.js`, `sim.css`, `tests/sim-logic.test.js`. **Phase 2 built 2026-12-08** (see "As built" under Phases). **Phase 3, the wind, built 2026-12-08 for steps 1 to 4** (see "As built" under Wind); step 5 (exposure per hole) not started.
 
 ## Why
 
@@ -97,7 +97,7 @@ About 10 lines. Build on origin/main (8affbcb or later), which already has the c
 
 ## Wind (Phase 3)
 
-Added 2026-12-08 from a side chat with the owner. Not built.
+Added 2026-12-08 from a side chat with the owner. **Steps 1 to 4 built 2026-12-08**; step 5 is not.
 
 **Where the wind comes from**
 - Typed in by hand first, e.g. "20 mph from E", with optional gusts. Needs no network, and lets you enter what the forecast on the news said.
@@ -129,6 +129,13 @@ Added 2026-12-08 from a side chat with the owner. Not built.
 - An optional **Wind aim** that moves the target marker to allow for the wind.
 - The wind is saved with each hole's plan (Phase 2's `golf.<id>.plan.v1`).
 - On the day, the play screen's **To the pin** mode shows the plays-like number from the forecast next to the real yardage.
+
+**As built (steps 1 to 4)**
+- `sim-logic.js`: `windEffect({mph, from, gust, brg, club, carry, u})` (head/cross components against the shot line; carry -1%/mph into, +0.5%/mph down; roll -1% / +1%; drift 1 yd per mph per 100 yds of carry, x1.15 driver, x1.2 wedges; `u` picks the gust between steady and gust speed; nothing for the putter). `simulateShot` takes `wind`, `clubName` and `rand`, and with no wind returns the old result exactly. Also `windTotalMul`, `playsLike`, `windWords`, `caddyWindLine`, `holeWind` (forecast hour by tee time + 13 min a hole), `parseForecast`, `windForHole` (applies the exposure; the play screen passes today's date to take the forecast only), `compareTeeClubs({wind})`.
+- `sim.js`: the wind badge (tap for the card: Calm / Typed in / Forecast, date, tee time, exposure), bag chips and `pickClub` use the plays-like distances, caddy line + **Wind aim**, wind saved with the plan (`plan.wind`, shown by `planText` as "for 20 mph from the E"; `plan.total` and `leaves` use the wind). The forecast is fetched with only latitude, longitude (3 decimals, from `COURSE_LIST` centre) and the date, with no referrer or credentials. Typing the wind needs no network.
+- Storage: `golf.<id>.wind.v1` = `{mode: off|manual|forecast, manual: {mph, from, gust}, expo, date, tee, forecasts: {date: {fetched, hours: [{time, mph, from, gust}]}}}`; forecasts for past days are dropped on save.
+- `play.js`: To the pin shows "Plays N · into 10, off the right" plus the forecast hour, fetch time and exposure, from today's cached forecast at the hour nearest now, only when one exists.
+- Not built: faint wind streaks on the map (optional in the plan), exposure per hole (step 5).
 
 **Order**
 1. Wind typed in by hand, the physics, the arrow, and plays-like distances.

@@ -58,6 +58,21 @@
     else t = `Plan: ${pl.club}${pl.side ? " " + pl.side : ""}${pl.leaves ? " · leaves ~" + pl.leaves : ""}`;
     return t ? `<p class="pl-plan">📌 ${esc(t)}</p>` : "";
   }
+  // The forecast you fetched in the practice round (sim.js) for today, if there is one: what the shot plays like in the wind
+  // at this hour. Only a forecast counts here; typed-in wind belongs to the practice round.
+  const WIND_KEY = "golf." + COURSE_ID + ".wind.v1";
+  function windHTML(n, p) {
+    const SL = window.SimLogic, ws = lsGet(WIND_KEY, null);
+    if (!SL || !SL.windForHole || !ws || !ws.forecasts) return "";
+    const d = new Date(), hhmm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    let w;
+    try { w = SL.windForHole({ ...ws, tee: hhmm }, 1, today()); } catch (e) { return ""; }       // the hour nearest now
+    if (!w) return `<p class="pl-wind pl-sub">Wind: calm in the forecast</p>`;
+    const pin = pinOf(n), yds = yards(p, pin), brg = bearing(p, pin), steady = { ...w, gust: null };
+    const plays = Math.round(SL.playsLike(yds, steady, brg)), words = SL.windWords(SL.windEffect({ ...steady, brg, club: "7i", carry: yds }));
+    const fc = ws.forecasts[today()], fetched = fc && fc.fetched ? new Date(fc.fetched).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+    return `<p class="pl-wind"><b>Plays ${plays}</b> · ${esc(words.toLowerCase())}</p><p class="pl-windsub">${Math.round(w.rawMph)} mph ${esc("from the " + SL.compassShort(w.from))} forecast for ${esc((w.time || "").slice(11))}${fetched ? ", fetched " + esc(fetched) : ""}; played at ${Math.round(w.expo * 100)}%</p>`;
+  }
   const hazText = h => `${h.kind === "water" ? "Water" : "Bunker"} ${h.side} · ${rnd(h.reach)} reach · ${rnd(h.carry)} carry`;
 
   function position(n) {
@@ -155,7 +170,7 @@
       // One warning: water on the way, or a bunker near where this shot comes down (around the green).
       const toPin = yards(pos.p, pin);
       const hz = hazardsFor(pos.p, n).find(x => x.kind === "water" || x.carry >= toPin - 40);
-      return trio(greenD(pos.p, n), true) + (hz ? `<p class="pl-warn">${esc(hazText(hz))}</p>` : "");
+      return trio(greenD(pos.p, n), true) + windHTML(n, pos.p) + (hz ? `<p class="pl-warn">${esc(hazText(hz))}</p>` : "");
     }
     if (mode === "short") {
       const gd = greenD(pos.p, n);

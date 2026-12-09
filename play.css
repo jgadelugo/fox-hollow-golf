@@ -90,3 +90,6 @@ body.playing .toast.act.show { padding: 2px 4px 2px 14px; }
   #play { background: color-mix(in srgb, var(--bg) 92%, #000); }
   #play .pl-col { background: var(--bg); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 }
+#play .pl-wind { margin: 0; font-size: 20px; font-weight: 600; color: var(--accent); }
+#play .pl-wind b { font-weight: 800; }
+#play .pl-windsub { margin: -4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.3; }
