@@ -67,11 +67,14 @@ select, input[type="text"], input[type="date"] {
   /* Keep clear of the notch / rounded corners when the phone is turned or the page is installed. */
   padding: calc(var(--py) + env(safe-area-inset-top, 0px)) max(var(--px), env(safe-area-inset-right, 0px)) var(--py) max(var(--px), env(safe-area-inset-left, 0px));
   background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap;
+  /* Never wider than the screen: on iPhone Safari a header wider than the screen lets the whole page slide sideways.
+     Sideways only, so the ⋯ menu can still drop down below. */
+  overflow-x: clip;
 }
 .brand { display: flex; flex-direction: column; margin-right: auto; }
 .brand b { font-size: 16px; }
 .brand span { color: var(--muted); font-size: 12px; }
-.round-ctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.round-ctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
 #roundSel { max-width: 260px; text-overflow: ellipsis; }
 .menu { position: relative; }
 .menu summary { list-style: none; cursor: pointer; padding: 0 10px; min-width: 44px; min-height: 40px; display: grid; place-items: center;
@@ -107,7 +110,7 @@ select, input[type="text"], input[type="date"] {
   .brand span { display: none; }
   .top { gap: 6px; --px: 12px; --py: 6px; }
   .brand { margin-right: 0; }
-  .round-ctl { flex: 1 1 100%; flex-wrap: nowrap; }
+  .round-ctl { flex: 1 1 100%; flex-wrap: nowrap; }   /* min-width: 0 (above) lets it shrink: WebKit won't squeeze the round dropdown below its text otherwise */
   #roundSel { flex: 1 1 0; width: 0; max-width: none; font-size: 16px; }   /* under 16px, iPhone Safari zooms in on tap */
   .mapctl { gap: 4px; }
   .mapctl button { padding: 0 8px; font-size: 13px; }
@@ -164,7 +167,7 @@ select, input[type="text"], input[type="date"] {
 .shots .n { width: 22px; height: 22px; border-radius: 50%; background: var(--shot); color: #1d2419; font-weight: 700; font-size: 11px; display: grid; place-items: center; }
 .shots .l1 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .shots .l2 { color: var(--muted); font-size: 12px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
-.shots select { padding: 2px 4px; font-size: 14px; }
+.shots select { padding: 2px 4px; font-size: 16px; }   /* under 16px, iPhone Safari zooms in on tap */
 .shots button { padding: 0 6px; font-size: 14px; min-width: 44px; min-height: 44px; }
 .shots button.pen.on { background: var(--pen); color: #fff; border-color: var(--pen); }
 .lie { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line); }
@@ -1509,5 +1512,6 @@ if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) navigat
 <script src="sim-logic.js"></script>   <!-- before play.js: its Tee mode words the saved plan -->
 <script src="play.js"></script>
 <script src="sim.js"></script>
+<script src="layout-debug.js"></script>   <!-- ?debug=1 outlines anything that runs off a phone screen -->
 </body>
 </html>

@@ -2,3 +2,5 @@
 !.claude/settings.json
 __pycache__/
 *.pyc
+node_modules/
+tests/layout-shots/

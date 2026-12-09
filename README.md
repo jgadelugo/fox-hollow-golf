@@ -89,6 +89,26 @@ python scripts/build_greens.py   # writes green-data.js (needs numpy, shapely, P
 
 The play screen's distance and mode logic lives in `play-logic.js` (no page needed). Its tests run with `node --test tests/play-logic.test.js`. The practice round's model (swing, flight, roll, penalties, putting) lives in `sim-logic.js`, tested on every built course with `node --test tests/sim-logic.test.js`.
 
+#### Phone layout check
+
+A narrow desktop window is not an iPhone. Every iPhone browser runs on WebKit (Safari's engine), which sizes dropdowns and flex rows differently from Chrome, and iPhone Safari lets you pan a page that is even slightly too wide. So a layout that looks fine in a narrow Chrome window can slide sideways on the phone. Check phone layout with:
+
+```
+npm install                      # once: Playwright
+npx playwright install webkit    # once: the WebKit browser
+npm run test:layout
+```
+
+It opens the app in WebKit as an iPhone SE, 15, 15 Pro Max and 15 turned sideways. It walks each one through the states a round goes through: play screen, mid-round map, ⋯ menu open, all holes, green view, a long round name, practice round, the other courses, and the group page. On each it measures three things:
+
+- the page is no wider than the screen;
+- nothing runs off screen or is cut off;
+- no text field or dropdown has text under 16px (iPhone Safari zooms in when you tap one).
+
+Failures name the element, screenshots go to `tests/layout-shots/`, and the run exits non-zero on any failure. `--only=<name>` runs some states; `--chromium` adds Chrome's engine to compare (first `npx playwright install chromium`).
+
+It is still not a real iPhone. On the phone, open the app with `?debug=1` (also `group/?debug=1`) and a bar at the bottom shows the screen and page widths, zoom and sideways pan. It outlines in red anything that doesn't fit, using the same rules as the check (`layout-debug.js`), so a screenshot of it shows what broke. Tap the bar to hide it for a few seconds.
+
 ### Other courses (trial)
 
 The same scripts build any course listed in `scripts/courses.json` (its OpenStreetMap boundary id, name and town). Each goes in its own folder, `courses/<id>/`, and `courses/index.js` lists the built courses:

@@ -1,0 +1,12 @@
+{
+  "name": "fox-hollow-golf",
+  "private": true,
+  "description": "Static site; this file only pins the dev tools for tests.",
+  "scripts": {
+    "test": "node --test tests/play-logic.test.js tests/sim-logic.test.js",
+    "test:layout": "node tests/layout.check.js"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
