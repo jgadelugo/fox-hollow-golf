@@ -34,7 +34,7 @@
   let ws = null;                             // the wind: see loadWind()
   let cmp = null;                            // {key, res, todo}: the "Which club?" comparison on show
   let fromPlan = false;                      // the tee club and target came from your saved plan
-  let root, topEl, windEl, infoEl, chipsEl, cmpEl, tipEl, bagEl, padEl, meterEl, padTxt, cardEl;
+  let root, topEl, windEl, infoEl, chipsEl, cmpEl, tipEl, bagEl, padEl, meterEl, padTxt, scaleEl, cardEl;
   let simMarkers = [], golferM = null, ballM = null, aimM = null, aimLbl = null;
   let resLbl = null, resM = null, cardTimer = 0;   // resLbl: {text, pen, at}, the result by the ball until the next swing
   let g = null;                              // the swing in progress
@@ -375,13 +375,14 @@
         <div class="sim-bag" id="simBag" role="group" aria-label="Clubs"></div>
         <div class="sim-pad" id="simPad" role="button" aria-label="Swing pad: drag down, then flick up">
           <div class="sim-meter"><i></i><b style="left:${50 / SL.MAX_POWER}%"></b><b style="left:${75 / SL.MAX_POWER}%"></b><b class="full" style="left:${100 / SL.MAX_POWER}%"></b><span class="sim-padtxt"></span></div>
+          <span class="sim-padscale"></span>
         </div>
       </div>
       <div class="sim-card" id="simCard" hidden></div>
       <div class="sim-live" id="simLive" role="status" aria-live="polite"></div>`;
     document.querySelector(".mapwrap").appendChild(root);
     topEl = root.querySelector("#simTop"); windEl = root.querySelector("#simWind"); infoEl = root.querySelector("#simInfo"); chipsEl = root.querySelector("#simChips"); cmpEl = root.querySelector("#simCmp"); tipEl = root.querySelector("#simTip"); bagEl = root.querySelector("#simBag");
-    padEl = root.querySelector("#simPad"); meterEl = padEl.querySelector(".sim-meter i"); padTxt = padEl.querySelector(".sim-padtxt");
+    padEl = root.querySelector("#simPad"); meterEl = padEl.querySelector(".sim-meter i"); padTxt = padEl.querySelector(".sim-padtxt"); scaleEl = padEl.querySelector(".sim-padscale");
     cardEl = root.querySelector("#simCard");
     root.addEventListener("click", onClick);
     tipEl.addEventListener("click", toggleTip);
@@ -423,7 +424,7 @@
       info = `<span class="lie lie-green">Green</span><span class="sim-msg"><b>${ft} ft</b> putt${gr ? "" : " · no slope data, plays flat"}</span>`;
       tip.push(`Green: ${ft} ft putt${gr ? "" : ", no slope data, plays flat"}.`);
       if (read && read.c) {
-        const rt = read.c.why ? read.c.why : (read.c.aimShort || read.c.aim) + " · like " + readPlaysFt() + " ft";
+        const rt = read.c.why ? read.c.why : (read.c.aimShort || read.c.aim) + " · plays like " + readPlaysFt() + " ft";
         chips.push(`<button data-a="tip" class="sim-chip sim-readchip">${esc(rt)}</button>`); tip.push("Caddy read: " + rt);
       }
     } else {
@@ -483,6 +484,7 @@
     padEl.classList.remove("over");
     padTxt.textContent = H().done ? "Hole finished" : busy ? "…" :
       onGreen() ? "Drag down for pace, flick up to putt" : "Drag down to swing back, then flick up";
+    scaleEl.textContent = onGreen() && !H().done && !busy ? puttScaleNow() + " ft pad" : "";
   }
   let tipText = "", tipTimer = 0;
   function toggleTip() {
@@ -675,7 +677,7 @@
     if (busy || H().done || card) return;
     clearResult();
     try { padEl.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety: the drag still works inside the pad */ }
-    g = { x0: e.clientX, y0: e.clientY, low: { x: e.clientX, y: e.clientY }, phase: "back", pts: [], scaleFt: onGreen() ? puttScaleNow() : 0 };
+    g = { x0: e.clientX, y0: e.clientY, low: { x: e.clientX, y: e.clientY }, phase: "back", pts: [], scaleFt: onGreen() ? puttScaleNow() : 0, playsFt: onGreen() ? myReadFt() : 0 };
     pose("addr");
     e.preventDefault();
   }
@@ -696,7 +698,13 @@
     const pct = Math.round(power * 100), over = pct > 100;
     padEl.classList.toggle("over", over);
     pose(power > 0.25 ? "top" : "addr");
-    if (onGreen()) { const ft = Math.round(power * g.scaleFt); padTxt.textContent = `Like ${an(ft)} ${ft} ft putt on flat ground${over ? " · past the scale" : ""}`; }
+    if (onGreen()) {
+      // The pace is a flat-ground distance. With the caddy's read on, the number to dial is what the putt plays like;
+      // without one, say plainly that slope isn't counted (when the green has any).
+      const ft = Math.round(power * g.scaleFt);
+      const note = g.playsFt ? ` · plays like ${g.playsFt} ft` : GREEN_GRID(n) ? " · flat, no read" : "";
+      padTxt.textContent = `Pace ${ft} ft${note}${over ? " · past the scale" : ""}`;
+    }
     else {
       const yds = Math.round(bag()[club].total * SL.powerCurve(power).dist * factor().dist * windMul(club));
       padTxt.textContent = `${pct}% · about ${yds} yds${over ? " · overswing: more spread" : ""}`;
@@ -857,10 +865,13 @@
     return Number.isFinite(p) ? Math.max(1, Math.round(p)) : 0;
   }
   // The pad's putt scale: from the real distance, or from what the read says it plays like if that is longer.
-  function puttScaleNow() {
-    const real = meters(ballPos(), pin()) / SL.FT, b = ballPos();
+  function myReadFt() {
+    const b = ballPos();
     const mine = read && read.c && !read.c.why && read.from && read.from[0] === b[0] && read.from[1] === b[1];
-    return SL.puttScaleFt(mine ? Math.max(real, readPlaysFt()) : real);
+    return mine ? readPlaysFt() : 0;
+  }
+  function puttScaleNow() {
+    return SL.puttScaleFt(Math.max(meters(ballPos(), pin()) / SL.FT, myReadFt()));
   }
   function showRead() {
     const b = ballPos();

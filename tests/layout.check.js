@@ -131,6 +131,38 @@ async function sheetCheck(page, tag) {
   console.log(`     sheet ${seen.map(s => `${s.name} ${Math.round(s.bot)}px/map ${Math.round(100 * s.map / s.vh)}%`).join(" · ")}`);
   return probs;
 }
+/** Putting you can learn: with the caddy's read on, dragging the pad says what the putt plays like and the pad shows its scale. */
+async function puttPadCheck(page) {
+  const probs = [];
+  await page.evaluate(() => {
+    const line = HOLES[1].line, a = line[0], b = line[line.length - 1];
+    const at = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const shots = [{ club: "Driver", from: a, to: at(0.55), k: "fairway", lie: "Fairway", own: true, pen: 0 },
+      { club: "7i", from: at(0.55), to: at(0.97), k: "green", lie: "Green", own: true, pen: 0 }];
+    localStorage.setItem(`golf.${COURSE_ID}.sim.v1`, JSON.stringify({ cur: "t", rounds: [{ id: "t", date: "2026-01-01", hole: 1, holes: { 1: { shots, done: false } } }] }));
+  });
+  await page.reload({ waitUntil: "domcontentloaded" }); await ready(page);
+  await page.waitForSelector("#simPad"); await page.waitForTimeout(1500);
+  const scale = () => page.evaluate(() => document.querySelector(".sim-padscale").textContent);
+  const before = await scale();
+  if (!/^(10|30|60|90) ft pad$/.test(before)) probs.push(`the pad shows no scale label before the read ("${before}")`);
+  await page.click("[data-a=read]"); await page.waitForTimeout(800);
+  const plays = await page.evaluate(() => { const m = /plays like (\d+) ft/.exec((document.querySelector(".sim-readchip") || {}).textContent || ""); return m ? +m[1] : 0; });
+  if (!plays) probs.push("the read chip does not say 'plays like N ft'");
+  const pad = await page.locator("#simPad").boundingBox();
+  const x = pad.x + pad.width / 2, y = pad.y + 10;
+  await page.mouse.move(x, y); await page.mouse.down();
+  for (let i = 1; i <= 6; i++) await page.mouse.move(x, y + 50 * i / 6);
+  const txt = await page.evaluate(() => document.querySelector(".sim-padtxt").textContent);
+  const sc = await scale();
+  if (!/^Pace \d+ ft · plays like \d+ ft/.test(txt) || (plays && !txt.includes(`plays like ${plays} ft`))) probs.push(`the pad text while dragging is "${txt}", want "Pace N ft · plays like ${plays} ft"`);
+  if (!/^(10|30|60|90) ft pad$/.test(sc)) probs.push(`the pad scale label is "${sc}"`);
+  await page.screenshot({ path: path.join(SHOTS, `${page.tag || "x"}-putt-pad.png`) });
+  const pr = await page.evaluate(() => { const t = document.querySelector(".sim-padtxt").getBoundingClientRect(), m = document.querySelector(".sim-meter").getBoundingClientRect(); return t.scrollWidth > t.width + 1 || document.querySelector(".sim-padtxt").scrollWidth > document.querySelector(".sim-padtxt").clientWidth + 1; });
+  if (pr) probs.push("the pad text is clipped");
+  await page.mouse.up();
+  return probs;
+}
 /** One drag-down-then-flick on the swing pad: `pull` px back, then a quick flick up. */
 async function flick(page, pull) {
   const pad = await page.locator("#simPad").boundingBox();
@@ -213,6 +245,7 @@ const STATES = [
   { name: "practice-round", url: "?sim=1", run: async () => {} },
   { name: "practice-swing", url: "?sim=1", run: async p => { await p.waitForTimeout(1500); return swingCheck(p); } },
   { name: "practice-sheet", url: "?sim=1", run: async (p, tag) => sheetCheck(p, tag) },
+  { name: "practice-putt-pad", url: "?sim=1", run: puttPadCheck },
   { name: "spooky-brook-map", url: "?course=spooky-brook", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "grassy-hill-map", url: "?course=grassy-hill", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "group-page", url: "group/", run: async () => {}, plain: true },

@@ -83,6 +83,9 @@ body.simming .toast { position: fixed; top: auto; bottom: calc(var(--sim-bot, 0p
 #sim .sim-pad.off::after { opacity: .2; }
 #sim .sim-pad.off .sim-padtxt { color: var(--muted); }
 #sim .sim-pad::after { content: "⇣  ⇡"; position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 24px; letter-spacing: 8px; opacity: .5; pointer-events: none; }
+/* The putting pad's scale (its 100%), bottom right, so the same pull is learnt as the same pace. */
+#sim .sim-padscale { position: absolute; right: 12px; bottom: 6px; font-size: 12px; font-weight: 700; color: var(--ink); opacity: .75; pointer-events: none; }
+#sim .sim-padscale:empty { display: none; }
 /* The readout lives inside the meter: the fill is a tint behind the text, so the text stays readable at any power. */
 #sim .sim-meter { position: absolute; left: 10px; right: 10px; top: 10px; height: 38px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
 #sim .sim-meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: color-mix(in srgb, var(--accent) 38%, transparent); }
