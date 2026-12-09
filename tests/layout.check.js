@@ -196,6 +196,31 @@ async function resultCheck(page) {
   const shown = await page.evaluate(() => document.querySelector(".sim-result").textContent);
   if (!said || said !== shown) probs.push(`screen readers get "${said}" but the label says "${shown}"`);
   if (await page.evaluate(() => document.getElementById("toast").classList.contains("show") && /carry|ft left/.test(document.getElementById("toast").textContent))) probs.push("the shot result is also in the toast");
+  // What the swing did: a second line, "Straight · 98%" or "Started 4° left, curved right · 102%"; two lines in all.
+  const lines = shown.split("\n");
+  if (!/^(Straight|Started \d+° (left|right)|Curved (left|right)).* · \d+%/.test(lines[1] || "")) probs.push(`the result label has no swing line (it says "${shown.replace(/\n/g, " / ")}")`);
+  if (lbl.b - lbl.t > 52) probs.push(`the result label is ${Math.round(lbl.b - lbl.t)}px tall: more than two lines`);
+  return probs;
+}
+/** A tap on the map far past the selected club says so, in a toast, and still moves the target. A tap inside its
+    range stays quiet. */
+async function tapFarCheck(page) {
+  const probs = [];
+  await page.waitForTimeout(1500);
+  const r = await page.evaluate(async () => {
+    const SL = window.SimLogic, a = HOLES[1].line[0], b = pinOf(1), brg = SL.bearingOf(a, b);
+    const toast = () => { const t = document.getElementById("toast"); return t.classList.contains("show") ? t.textContent : ""; };
+    const out = {};
+    await new Promise(r => setTimeout(r, 3800));   // the "Practice round" toast first goes
+    window.Sim.onMapTap(SL.dest(a, brg, 100 * SL.YD)); out.near = toast();
+    await new Promise(r => setTimeout(r, 3800));   // and any toast from that one
+    window.Sim.onMapTap(SL.dest(a, brg, 600 * SL.YD)); out.far = toast();
+    out.aim = document.querySelector(".sim-aimlbl") ? document.querySelector(".sim-aimlbl").textContent : "";
+    return out;
+  });
+  if (r.near) probs.push(`a tap inside the club's range still toasted "${r.near}"`);
+  if (!/^Past your \w+.*\d+ yds/.test(r.far)) probs.push(`a tap 600 yds out toasted "${r.far}", not "Past your <club>: N yds"`);
+  if (!/^\d+ yds$/.test(r.aim) || +r.aim.replace(/\D/g, "") < 500) probs.push(`the target did not move to the tapped spot (it reads "${r.aim}")`);
   return probs;
 }
 /** Finish a hole: the ball starts about a foot from the cup, and a short putt ends it. A second later the card slides up
@@ -250,6 +275,7 @@ const STATES = [
   { name: "grassy-hill-map", url: "?course=grassy-hill", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "group-page", url: "group/", run: async () => {}, plain: true },
   { name: "practice-shot-result", url: "?sim=1", run: resultCheck },
+  { name: "practice-tap-far", url: "?sim=1", run: tapFarCheck },
   { name: "practice-hole-card", url: "?sim=1", run: holeCardCheck },
 ].filter(s => !ONLY || s.name.includes(ONLY));
 

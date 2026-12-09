@@ -62,6 +62,8 @@
     return last ? { k: last.k, label: last.lie, own: last.own } : { k: "tee", label: "Tee" };
   }
   const onGreen = () => { const l = curLie(); return l.k === "green" && l.own !== false && !H().done; };
+  /** The header's hole length: today's pin from the tee (the scorecard length is on the score card). */
+  const todayYds = () => Math.round(yards(tee(), pin()));
   const toPinYds = () => Math.round(yards(ballPos(), pin()));
 
   /* ---------- the wind ---------- */
@@ -271,10 +273,11 @@
     }
     const gEl = el("sim-golfer sg-addr"); gEl.innerHTML = GOLFER;
     golferM = mk(gEl, b, { anchor: "bottom", offset: [-16, 6] });
+    faceAim();
     if (aim && !done) {
       const a = el("sim-aim"); a.title = "Your target: drag it, or tap the map";
       aimM = mk(a, aim, { drag: true });
-      aimM.on("drag", () => { aim = aimM.getLngLat().toArray(); aimSet = true; read = null; drawLines(); placeAimLabel(); });
+      aimM.on("drag", () => { aim = aimM.getLngLat().toArray(); aimSet = true; read = null; drawLines(); placeAimLabel(); faceAim(); });
       aimM.on("dragend", () => paint());
       // Above the target, or below it on the green, where the target sits by the flag.
       aimLbl = new maplibregl.Marker({ element: el("mk-label sim-aimlbl"), anchor: onGreen() ? "top" : "bottom", offset: [0, onGreen() ? 16 : -16] }).setLngLat(aim).addTo(map);
@@ -311,6 +314,14 @@
   /** The golfer's pose: addr, top (of the backswing) or finish. Only the pose class changes: the element also carries
       MapLibre's marker classes, which position it, and a pose named plain "top" was hidden by the rule that hides
       the app header (.top) during the practice round. Overwriting className lost both, and the golfer left the screen. */
+  /** Turn the golfer to face the target: the figure looks right, so it is mirrored when the target is left of the ball
+      on the screen (and that follows the map as it rotates). Only a class on the marker's element: the
+      marker's own transform positions it, so the mirror is applied to the drawing inside (see sim.css). */
+  function faceAim() {
+    const e = golferM && golferM.getElement(); if (!e || !map) return;
+    const to = aim || pin(), a = map.project(ballPos()), t = map.project(to);
+    if (Math.abs(t.x - a.x) > 10) e.classList.toggle("sg-left", t.x < a.x);   // a target nearly straight ahead keeps the last facing
+  }
   function pose(p) {
     const e = golferM && golferM.getElement(); if (!e) return;
     e.classList.remove("sg-addr", "sg-top", "sg-finish"); e.classList.add("sg-" + p);
@@ -391,7 +402,7 @@
     padEl.addEventListener("pointerup", padUp);
     padEl.addEventListener("pointercancel", () => { g = null; padIdle(); });
     cardEl.addEventListener("input", onWindInput); cardEl.addEventListener("change", onWindInput);
-    map.on("rotate", () => { if (on) turnArrow(); });
+    map.on("rotate", () => { if (on) { turnArrow(); faceAim(); } });
     map.on("move", () => { if (on) placeResult(); });
   }
 
@@ -406,7 +417,7 @@
     topEl.innerHTML = `
       <button data-a="exit" class="sim-x" aria-label="Leave the practice round">✕</button>
       <button data-a="prev" aria-label="Previous hole">‹</button>
-      <div class="sim-hole"><b>Hole ${n} · Par ${h.par}</b><span>${h.yards} yds · ${d.done ? "finished" : "shot " + (SL.holeStrokes(d) + 1)}</span></div>
+      <div class="sim-hole"><b>Hole ${n} · Par ${h.par}</b><span>${todayYds()} yds today<i class="sim-shotn"> · ${d.done ? "finished" : "shot " + (SL.holeStrokes(d) + 1)}</i></span></div>
       <button data-a="next" aria-label="Next hole">›</button>
       <div class="sim-score"><b>${sc.k ? fmtDiff(sc.s - sc.p) : "E"}</b><span>${sc.k ? "thru " + sc.k : "practice"}</span></div>
       <button data-a="card" class="sim-sm">Card</button>`;
@@ -529,14 +540,14 @@
     } else {
       const sc = scoreSoFar(), all = plans().holes, np = Object.keys(all).filter(k => HOLES[k]).length;
       const half = (from, label) => {
-        let hn = "", par = "", s = "", pr = "", pt = 0, tt = 0, pk = 0;
+        let hn = "", par = "", yd = "", s = "", pr = "", pt = 0, tt = 0, pk = 0;
         for (let i = from; i < from + 9 && i <= NH; i++) {
           const d = peek(i), v = d && d.done ? SL.holeStrokes(d) : null, pl = all[i];
-          hn += `<td class="hn${i === n ? " cur" : ""}" data-hole="${i}">${i}</td>`; par += `<td>${HOLES[i].par}</td>`; s += `<td>${v ?? ""}</td>`;
+          hn += `<td class="hn${i === n ? " cur" : ""}" data-hole="${i}">${i}</td>`; par += `<td>${HOLES[i].par}</td>`; yd += `<td class="sim-pl">${HOLES[i].yards}</td>`; s += `<td>${v ?? ""}</td>`;
           pr += `<td class="sim-pl"${pl ? ` title="${esc(SL.planText(pl, HOLES[i].line))}"` : ""}>${pl ? esc(SHORT[pl.club] || pl.club) : ""}</td>`;
           pt += HOLES[i].par; if (v != null) tt += v; if (pl) pk++;
         }
-        return `<table class="sc"><tr><th>Hole</th>${hn}<td class="tot">${label}</td></tr><tr><th>Par</th>${par}<td class="tot">${pt}</td></tr><tr><th>Sim</th>${s}<td class="tot">${tt || ""}</td></tr>` +
+        return `<table class="sc"><tr><th>Hole</th>${hn}<td class="tot">${label}</td></tr><tr><th>Par</th>${par}<td class="tot">${pt}</td></tr><tr><th>Yds</th>${yd}<td class="tot"></td></tr><tr><th>Sim</th>${s}<td class="tot">${tt || ""}</td></tr>` +
           `<tr><th>Plan</th>${pr}<td class="tot">${pk || ""}</td></tr></table>`;
       };
       cardEl.innerHTML = `<div class="sim-cardin sim-wide">
@@ -734,7 +745,7 @@
     play({ flight: r.flight, roll: r.roll, land: r.land }, () => {
       const d = H(); d.shots.push(shot);
       after(SL.shotLabel({ club, carry: r.carryYds, total: r.totalYds, lie: rl.label, kind: r.kind, holed: r.holed, ace: r.holed && SL.holeStrokes(d) === 1,
-        wind: r.wind && r.wind.mph > 0 && !r.holed && r.kind === "ok" ? SL.windWords(r.wind).toLowerCase() : "" }), r.holed);
+        wind: r.wind && r.wind.mph > 0 && !r.holed && r.kind === "ok" ? SL.windWords(r.wind).toLowerCase() : "", swing: SL.swingWords(sw) }), r.holed);
     });
   }
   function hitPutt(sw, scaleFt) {
@@ -921,11 +932,18 @@
   }
 
   /* ---------- hooks for the page ---------- */
+  /** A tap past what the selected club reaches at 100% (a little slack for rounding) says so. Never blocks the tap. */
+  function farNote(p) {
+    if (!club || club === "Putter" || onGreen()) return "";
+    const reach = clubYds(club), d = Math.round(yards(ballPos(), p));
+    return d > reach * 1.02 + 1 ? `Past your ${club.toLowerCase()}: ${d} yds (it reaches ${reach})` : "";
+  }
   function onMapTap(p) {
     if (!on) return false;
     if (busy || H().done || card) return true;
     aim = p; aimSet = true; read = null;
-    paint();
+    const far = farNote(p); if (far) toast(far);
+    faceAim(); paint();
     return true;
   }
   function onRender() { if (on && !busy) paint(); }

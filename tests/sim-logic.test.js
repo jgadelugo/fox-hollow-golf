@@ -527,6 +527,25 @@ for (const { id, course } of COURSES) {
   });
 }
 
+test("swingWords: a clean flick reads straight, a crooked one says which way", () => {
+  const w = (startDeg, curveDeg, power) => S.swingWords({ startDeg, curveDeg, power });
+  assert.strictEqual(w(0, 0, 0.98), "Straight · 98%");
+  assert.strictEqual(w(1.2, -1.4, 1), "Straight · 100%", "under 1.5 degrees is hand noise");
+  assert.strictEqual(w(-4, 0, 1.02), "Started 4° left · 102%");
+  assert.strictEqual(w(0, 6, 0.5), "Curved right · 50%");
+  assert.strictEqual(w(-4.2, 5, 1.02), "Started 4° left, curved right · 102%");
+  assert.strictEqual(w(7, -3, 1.1), "Started 7° right, curved left · 110%");
+  // from a real flick: straight up is straight, 20 degrees of lean is not
+  const up = S.swingFromGesture({ pull: 100, maxPull: 100, dx: 4, dy: -120, wander: 1 });
+  assert.strictEqual(S.swingWords(up), "Straight · 100%");
+  assert.match(S.swingWords(S.swingFromGesture({ pull: 90, maxPull: 100, dx: -45, dy: -120 })), /^Started \d+° left/);
+});
+test("shotLabel carries the swing line second, with the wind after it", () => {
+  const full = { club: "Driver", carry: 198, total: 228, lie: "Rough", swing: "Straight · 98%" };
+  assert.strictEqual(S.shotLabel(full).text, "Driver · 198 carry · 228 · Rough\nStraight · 98%");
+  assert.strictEqual(S.shotLabel({ ...full, wind: "into the wind" }).text, "Driver · 198 carry · 228 · Rough\nStraight · 98% · into the wind");
+  assert.ok(!/Straight/.test(S.shotLabel({ putt: true, lie: "Green", ftLeft: 6, swing: "Straight · 98%" }).text));
+});
 test("shotLabel: full shots, putts, penalties and the end of a hole", () => {
   const full = { club: "Driver", carry: 198, total: 228, lie: "Rough" };
   assert.deepStrictEqual(S.shotLabel(full), { text: "Driver · 198 carry · 228 · Rough", pen: false });
