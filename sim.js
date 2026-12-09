@@ -627,12 +627,15 @@
     }
     const pull = Math.max(0, g.low.y - g.y0), power = Math.min(SL.MAX_POWER, pull / MAXPULL);
     meterEl.style.width = (power / SL.MAX_POWER * 100) + "%";
-    padEl.classList.toggle("over", power > 1);
+    // Call it an overswing only when the readout shows more than 100%: a thumb lands on fractions of a pixel, and
+    // "100% · overswing" contradicts itself. (Past 100% by a hair, the extra spread is negligible anyway.)
+    const pct = Math.round(power * 100), over = pct > 100;
+    padEl.classList.toggle("over", over);
     pose(power > 0.25 ? "top" : "addr");
-    if (onGreen()) { const ft = Math.round(power * g.scaleFt); padTxt.textContent = `Like ${an(ft)} ${ft} ft putt on flat ground${power > 1 ? " · past the scale" : ""}`; }
+    if (onGreen()) { const ft = Math.round(power * g.scaleFt); padTxt.textContent = `Like ${an(ft)} ${ft} ft putt on flat ground${over ? " · past the scale" : ""}`; }
     else {
       const yds = Math.round(bag()[club].total * SL.powerCurve(power).dist * factor().dist * windMul(club));
-      padTxt.textContent = `${Math.round(power * 100)}% · about ${yds} yds${power > 1 ? " · overswing: more spread" : ""}`;
+      padTxt.textContent = `${pct}% · about ${yds} yds${over ? " · overswing: more spread" : ""}`;
     }
   }
   function padUp(e) {

@@ -1,6 +1,6 @@
 # Practice round: bugs found playing it, and a UI plan
 
-Status (2026-12-09): the golfer bug the owner reported is fixed and has a regression check. Everything below "Phase 1" waits for the owner.
+Status (2026-12-09): Phase 1 is done on local main, not pushed: bugs 1 to 8, with bug 3 (club up instead of overswing) approved by the owner. Also fixed: the pad said "100% · overswing" when a drag landed a fraction of a pixel past full. Replaying four holes in dark mode afterwards: tee shots reach the default target at 100%, the club choice never needs an overswing, putts with the caddy read took 1 or 2, and the golfer stayed by the ball. Phases 2 to 4 wait for the owner.
 
 How this was found: I played the practice round in WebKit (Safari's engine) set up as an iPhone 15, in light and dark mode. A script dragged the swing pad like a thumb: down until the pad's readout matched the target, then a flick up. It played holes 1 to 4 at Fox Hollow four times, once with the caddy read on every putt, and tried Which club?, the wind card, the score card and tapping the map. Each claim below comes from that play, with the numbers it logged.
 
