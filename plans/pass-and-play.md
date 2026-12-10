@@ -25,7 +25,7 @@ Status: written 2026-12-09, then revised the same day after a review against the
 - `sim-banter` takes the longest drive so far as yards (`longestDriveSoFar`), not true or false. It also takes the putt's length (`ft`) and the putts so far (`putts`).
 - Not built: wind and green speed are set from the solo wind card and the players card's speed button. There is no separate lock control, because the round copies them when it starts.
 
-**Found while testing, not fixed (it happens in solo too).** A water drop on the far bank of the river on hole 2 can read "Off course". The drop point lands outside the mapped course, and `lieAt` calls it off course.
+**Merged into main on 2026-12-09, not pushed.** The merge took in main's Phase 2 and 3 practice round (the fixed bottom sheet, results by the ball, the 100 px pad). Since then, the banner covers the bag row and the pad together (143 px). A water drop that could read "Off course" was already fixed on main.
 
 ## Why
 
