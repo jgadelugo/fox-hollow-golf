@@ -45,7 +45,7 @@ How stats are counted:
 Play the course on your phone before you play it for real: **⋯ → Practice round (night before)**, or open the page with `?sim=1` (`?course=spooky-brook&sim=1` for another course).
 
 - A golfer stands at the ball on the satellite map. The app picks a club (the driver off a par 4 or 5 tee, else the longest club that doesn't fly past the pin) and puts a target on the hole line at that club's distance. Tap another club, tap the map to move the target, or drag it.
-- **Swing on the pad** at the bottom: drag down for the backswing (the bar shows how far that hits it), then flick up. A flick that leans left or right starts the ball that way, and a flick that bows curves it. Dragging past the black line is an overswing: a little longer, a lot wilder.
+- **Swing on the pad** at the bottom: drag down for the backswing (the bar shows how far that hits it), then flick up. A flick that leans left or right starts the ball that way, and a flick that bows curves it. Dragging past the black line is an overswing: a little longer, a lot wilder. After each full shot the label by the ball adds a line on what your swing did ("Straight · 98%", "Started 4° left, curved right · 102%"). The golfer turns to face your target, and a tap past the club's range says how far it is.
 - The ball flies and rolls by where it lands (long on the fairway, short in the rough, not at all in sand). Water costs a stroke and drops you where the ball went in. Off the course costs a stroke and you play again from the same spot. Rough and fairway bunkers take distance off the next shot.
 - On the green you putt: the drag sets the pace ("like a 20 ft putt on flat ground") and the ball rolls over the green's lidar slopes at the green speed you pick. **Caddy read** shows the aim and pace. Putts that finish inside 2 ft are given.
 - **Mulligan** takes the last shot back. **Card** shows the practice scorecard, where you can tap a hole to play it.
@@ -120,13 +120,14 @@ npx playwright install webkit    # once: the WebKit browser
 npm run test:layout
 ```
 
-It opens the app in WebKit as an iPhone SE, 15, 15 Pro Max and 15 turned sideways. It walks each one through the states a round goes through: play screen, mid-round map, ⋯ menu open, all holes, green view, a long round name, practice round, the other courses, and the group page. On each it measures three things:
+It opens the app in WebKit as an iPhone SE, 15, 15 Pro Max and 15 turned sideways. It walks each one through the states a round goes through: play screen, mid-round map, ⋯ menu open, all holes, green view, a long round name, practice round and a swing in it (the golfer must stay by the ball), the other courses, and the group page. Then it runs every state again with the phone set to dark mode (on the iPhone 15; `--dark-all` for every phone). On each it measures four things:
 
 - the page is no wider than the screen;
 - nothing runs off screen or is cut off;
-- no text field or dropdown has text under 16px (iPhone Safari zooms in when you tap one).
+- no text field or dropdown has text under 16px (iPhone Safari zooms in when you tap one);
+- text is readable: WCAG AA contrast against what is behind it, 4.5:1 (3:1 for large text, 24px and up or 18.66px and up in bold). Left out: disabled controls (allowed to be dim), anything over the map (inside it, or a see-through overlay on it, where the colour behind is the map), text on background images, and svg/canvas.
 
-Failures name the element, screenshots go to `tests/layout-shots/`, and the run exits non-zero on any failure. `--only=<name>` runs some states; `--chromium` adds Chrome's engine to compare (first `npx playwright install chromium`).
+Failures name the element (a contrast failure reads like `span.lie.lie-green "Tee" text contrast 1.9:1 (needs 4.5:1)`). The dark pass takes about 15 extra seconds; the whole check runs in about 85 seconds. Screenshots go to `tests/layout-shots/`, and the run exits non-zero on any failure. `--only=<name>` runs some states; `--chromium` adds Chrome's engine to compare (first `npx playwright install chromium`).
 
 It is still not a real iPhone. On the phone, open the app with `?debug=1` (also `group/?debug=1`) and a bar at the bottom shows the screen and page widths, zoom and sideways pan. It outlines in red anything that doesn't fit, using the same rules as the check (`layout-debug.js`), so a screenshot of it shows what broke. Tap the bar to hide it for a few seconds.
 

@@ -8,7 +8,13 @@
        overflow:hidden, which is how the whole screen "slides" sideways);
      - no visible control or text sits partly off screen (inside a box that clips or scrolls sideways, like the
        row of clubs, it only has to be inside that box);
-     - no visible text field or dropdown has text under 16px (iPhone Safari zooms the page in when one is tapped).
+     - no visible text field or dropdown has text under 16px (iPhone Safari zooms the page in when one is tapped);
+     - text is readable: WCAG AA contrast between the text colour and what is behind it, 4.5:1 (3:1 for large
+       text: 24px and up, or 18.66px and up in bold). The background is the element's own and its ancestors'
+       background-colors, blended down to the first (nearly) opaque one. Left out on purpose: disabled controls
+       (allowed to be dim), anything over the map (inside it, or an overlay with a see-through background that
+       overlaps it: the colour behind it is the map, which can't be measured), text on a background-image,
+       images, svg and canvas, and colours the browser reports in a form this can't read.
    The map and its markers are skipped: they move with the map and may sit off screen on purpose. */
 (function () {
   function label(e) {
@@ -31,6 +37,64 @@
     return null;
   }
   const skip = e => e.closest("#map, .maplibregl-map, svg, canvas, #layoutDebug");
+
+  // ---- contrast ----
+  function parseColor(s) {
+    const m = /^rgba?\(([^)]+)\)$/.exec((s || "").trim());
+    if (!m) return null;
+    const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
+    if (p.length < 3 || p.slice(0, 3).some(isNaN)) return null;
+    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 && !isNaN(p[3]) ? p[3] : 1 };
+  }
+  const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+  function lum(c) {
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  }
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  /** The colour behind e's text, or null when it can't be known (background image, or a see-through panel over the map). */
+  function backdrop(e) {
+    const map = document.getElementById("map"), mr = map ? map.getBoundingClientRect() : null;
+    const layers = [];
+    for (let x = e; x; x = x.parentElement) {
+      const cs = getComputedStyle(x);
+      if (cs.backgroundImage !== "none") return null;
+      const c = parseColor(cs.backgroundColor);
+      if (!c) return null;
+      if (c.a > 0) {
+        if (c.a < 0.9 && mr && /absolute|fixed/.test(cs.position)) {
+          const r = x.getBoundingClientRect();
+          if (r.left < mr.right && r.right > mr.left && r.top < mr.bottom && r.bottom > mr.top) return null;
+        }
+        layers.push(c);
+        if (c.a >= 0.99) break;
+      }
+    }
+    let bg = layers.length && layers[layers.length - 1].a >= 0.99 ? layers.pop() : { r: 255, g: 255, b: 255, a: 1 };
+    while (layers.length) bg = over(layers.pop(), bg);
+    return bg;
+  }
+  function contrastProblems(problems) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const done = new Set();
+    // Dropdowns and text fields show their value without a text node, so they are checked as themselves.
+    const targets = [...document.querySelectorAll("select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden])")];
+    for (let t; (t = walker.nextNode());) if (t.parentElement && t.nodeValue.trim()) targets.push(t.parentElement);
+    for (const e of targets) {
+      if (done.has(e)) continue;
+      done.add(e);
+      if (skip(e) || e.closest("script, style, img, option, [disabled], [aria-disabled=true], :disabled") || !shown(e)) continue;
+      const cs = getComputedStyle(e);
+      const fg = parseColor(cs.color), bg = backdrop(e);
+      if (!fg || !bg) continue;
+      let op = 1;
+      for (let x = e; x && x !== document.documentElement; x = x.parentElement) op *= +getComputedStyle(x).opacity;
+      const text = over({ ...fg, a: fg.a * op }, bg);
+      const fs = parseFloat(cs.fontSize), large = fs >= 24 || (fs >= 18.66 && +cs.fontWeight >= 700);
+      const need = large ? 3 : 4.5, got = ratio(text, bg);
+      if (got < need - 0.005) problems.push({ text: `${label(e)} text contrast ${got.toFixed(1)}:1 (needs ${need}:1)`, el: e });
+    }
+  }
 
   /** Returns { vw, page, problems: [{ text, el }] }. */
   window.layoutProblems = function () {
@@ -70,6 +134,7 @@
       const fs = parseFloat(getComputedStyle(e).fontSize);
       if (fs < 16) problems.push({ text: `${label(e)} has ${fs}px text: iPhone Safari zooms in when it is tapped`, el: e });
     }
+    contrastProblems(problems);
     return { vw, page, problems };
   };
 

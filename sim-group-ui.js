@@ -23,6 +23,13 @@
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ESC[c]);
   const SAFE_COLOR = /^(#[0-9a-f]{3,8}|[a-z]{3,20}|rgba?\([\d\s.,%]+\))$/i;
   const col = c => (typeof c === "string" && SAFE_COLOR.test(c.trim()) ? c.trim() : "#888888");
+  /** The colour lifted 45% toward white, for a name on the banner's dark panel: the full red and blue read 3.7:1
+      there, under the 4.5:1 the layout check asks for. Yellow and white stay near themselves. */
+  function lift(c) {
+    const m = /^#([0-9a-f]{6})$/i.exec(col(c)); if (!m) return "#ffffff";
+    const v = parseInt(m[1], 16), ch = s => Math.round(((v >> s) & 255) * 0.55 + 255 * 0.45);
+    return "#" + [16, 8, 0].map(s => ch(s).toString(16).padStart(2, "0")).join("");
+  }
   /** The first n characters of a name (whole characters, so an emoji isn't cut in half), with "…" if it was cut. */
   const cut = (s, n) => { const a = Array.from(String(s == null ? "" : s)); return a.length > n ? a.slice(0, n).join("").trimEnd() + "…" : a.join(""); };
   const chip = (c, cls) => `<i class="sg-chip${cls ? " " + cls : ""}" style="--c:${col(c)}"></i>`;
@@ -39,7 +46,7 @@
       <button data-a="card" class="sim-sm">Card</button>`;
   }
 
-  /** The hand-off banner: takes the swing pad's place at the pad's height (132 px). */
+  /** The hand-off banner: takes the place of the bag row and the swing pad together, at their height (143 px). */
   function handoffBanner(vm, charSvg) {
     const r = vm.result, ch = vm.cheer, m = vm.mull, nx = vm.next;
     const tone = r && /^(plain|good|bad|big)$/.test(r.tone) ? r.tone : "plain";
@@ -53,7 +60,7 @@
       </div>` : "";
     // The phone's owner is "Me": "My turn" (as sim-banter says "I'm wet!"), never "Me's turn".
     const whose = /^me$/i.test(String(nx.name).trim()) ? "My turn" : `${nx.name}'s turn`;
-    const go = `<button data-a="ho-go" class="sg-go" style="--c:${col(nx.color)}" aria-label="${esc(whose)}. ${esc(nx.sub)}">
+    const go = `<button data-a="ho-go" class="sg-go" style="--c:${col(nx.color)};--ct:${lift(nx.color)}" aria-label="${esc(whose)}. ${esc(nx.sub)}">
         <span class="sg-gochar">${golfer(charSvg, nx.char, nx.color)}</span>
         <span class="sg-gotxt"><b class="sg-goname">${esc(whose)}</b>
           <span class="sg-stakes">${esc(nx.stakes)}</span>

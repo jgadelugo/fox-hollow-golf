@@ -16,7 +16,9 @@
 #sim .sg-hole span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- the hand-off banner: exactly the swing pad's height, so the map never resizes between turns ---- */
-#sim .sg-banner { height: 132px; max-width: 640px; width: 100%; margin: 0 auto; display: grid; grid-template-rows: minmax(0, 1fr); gap: 6px; overflow: hidden; min-width: 0; }
+/* The banner stands in for the bag row (40 px) + the sheet's gap (3) + the pad (100), all in sim.css, so the sheet,
+   and the map above it, keep their height between turns. */
+#sim .sg-banner { height: 143px; max-width: 640px; width: 100%; margin: 0 auto; display: grid; grid-template-rows: minmax(0, 1fr); gap: 6px; overflow: hidden; min-width: 0; }
 #sim .sg-banner.has-top { grid-template-rows: auto minmax(0, 1fr); }
 #sim .sg-bn-top { display: flex; align-items: stretch; gap: 6px; min-width: 0; min-height: 44px; }
 #sim .sg-bn-res { flex: 1 1 0; min-width: 0; display: grid; align-content: center; gap: 2px; }
@@ -45,10 +47,10 @@
 #sim .sg-gochar { flex: 0 0 auto; display: grid; place-items: center; width: 38px; }
 #sim .sg-gochar .sim-golfer { display: block; line-height: 0; }
 #sim .sg-gotxt { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; line-height: 1.2; }
-#sim .sg-goname { font-size: 18px; font-weight: 800; color: var(--c, #fff); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 1px rgba(0,0,0,.8); }
+#sim .sg-goname { font-size: 18px; font-weight: 800; color: var(--ct, #fff); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 1px rgba(0,0,0,.8); }
 #sim .sg-stakes { font-size: 13px; color: #fff; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 #sim .has-top .sg-stakes { -webkit-line-clamp: 1; }
-#sim .sg-gosub { font-size: 12px; font-weight: 700; color: #1c2a1f; background: var(--c, #fff); border-radius: 999px; padding: 1px 8px; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+#sim .sg-gosub { font-size: 12px; font-weight: 700; color: #000; background: var(--c, #fff); border-radius: 999px; padding: 1px 8px; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 
 /* ---- shared card bits ---- */
 #sim .sim-cardin.sg-players, #sim .sim-cardin.sg-round, #sim .sim-cardin.sg-hole-card { text-align: left; }

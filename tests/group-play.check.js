@@ -75,7 +75,8 @@ const SOLO_KEYS = ["golf.fox-hollow.sim.v1", "golf.fox-hollow.wind.v1", "golf.fo
     for (let k = 1; k <= 3; k++) await page.mouse.move(x, y + 88 - k * 30);   // the flick
     await page.mouse.up();
   }
-  let swings = 0, banners = 0, holes = 0, reloaded = false, stuck = 0, sawBig = false;
+  let swings = 0, banners = 0, holes = 0, reloaded = false, stuck = 0, sawBig = false, padSheet = 0;
+  const sheetH = () => page.evaluate(() => Math.round(document.getElementById("simBot").getBoundingClientRect().height));
   const t0 = Date.now();
   while (Date.now() - t0 < 12 * 60e3) {
     await page.waitForTimeout(300);
@@ -90,6 +91,9 @@ const SOLO_KEYS = ["golf.fox-hollow.sim.v1", "golf.fox-hollow.wind.v1", "golf.fo
     }
     if (await vis('#sim [data-a="ho-go"]')) {
       banners++;
+      // The banner stands in for the bag row and the pad: the sheet, and so the map, keep their height.
+      const hb = await sheetH();
+      if (padSheet && Math.abs(hb - padSheet) > 1) errors.push(`the sheet is ${hb}px with the banner and ${padSheet}px with the pad: the map jumps between turns`);
       if (banners === 2) await shot("handoff");
       if (!sawBig && await vis("#sim .sg-result.big")) { sawBig = true; await shot("handoff-big"); }
       // Once, mid-hole: close the page and come back. The round must resume on the same player, behind a banner.
@@ -103,6 +107,7 @@ const SOLO_KEYS = ["golf.fox-hollow.sim.v1", "golf.fox-hollow.wind.v1", "golf.fo
       await page.click('#sim [data-a="ho-go"]'); continue;
     }
     if (await vis("#simPad") && !(await pad.getAttribute("class")).includes("off")) {
+      if (!padSheet && !(await vis("#simCmp"))) padSheet = await sheetH();
       await swing(); swings++; stuck = 0;
       await page.waitForTimeout(2600);
       if (swings === 1) await shot("first-shot");

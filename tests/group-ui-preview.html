@@ -98,7 +98,7 @@ select, input[type="text"], input[type="date"] { background: var(--panel); borde
     handoff: () => ({ top: UI.topBar(V.topBar), pad: UI.handoffBanner(V.handoff, charSvg) }),
     "handoff-big": () => ({ top: UI.topBar(V.topBar), pad: UI.handoffBanner(V.handoffBig, charSvg) }),
     "handoff-wet": () => ({ top: UI.topBar(V.topBar), pad: UI.handoffBanner(V.handoffWet, charSvg) }),
-    // Worst case for the 132 px: a long result, a cheer line, a mulligan and long stakes, on the longest name.
+    // Worst case for the 143 px: a long result, a cheer line, a mulligan and long stakes, on the longest name.
     "handoff-worst": () => ({ top: UI.topBar(V.topBar), pad: UI.handoffBanner({
       result: { name: "Bartholomew", color: "#e8402f", text: "HOLE IN ONE! Bartholomew-James aces the 7th with a Driver", tone: "big" },
       cheer: { charName: "Sir Putt-a-Lot", line: "Raises the visor. Bows to the crowd, to nobody." },

@@ -42,10 +42,11 @@
   let ws = null;                             // the wind: see loadWind()
   let cmp = null;                            // {key, res, todo}: the "Which club?" comparison on show
   let fromPlan = false;                      // the tee club and target came from your saved plan
-  let root, topEl, windEl, infoEl, bagEl, padEl, meterEl, padTxt, cardEl, bannerEl;
+  let root, topEl, windEl, infoEl, chipsEl, cmpEl, tipEl, bagEl, padEl, meterEl, padTxt, scaleEl, cardEl, bannerEl;
   let simMarkers = [], golferM = null, ballM = null, aimM = null, aimLbl = null;
+  let resLbl = null, resM = null, cardTimer = 0;   // resLbl: {text, pen, at}, the result by the ball until the next swing
   let g = null;                              // the swing in progress
-  let pose = null;                           // "cheer" | "sulk" | null: the golfer after a big moment
+  let mood = null;                           // "cheer" | "sulk" | null: the golfer after a big moment (pose() is the swing)
 
   /* ---------- group round state ---------- */
   let gst = null;                            // the group store: {rounds, cur, last}
@@ -86,6 +87,8 @@
     return last ? { k: last.k, label: last.lie, own: last.own } : { k: "tee", label: "Tee" };
   }
   const onGreen = () => { const l = curLie(); return l.k === "green" && l.own !== false && !H().done; };
+  /** The header's hole length: today's pin from the tee (the scorecard length is on the score card). */
+  const todayYds = () => Math.round(yards(tee(), pin()));
   const toPinYds = () => Math.round(yards(ballPos(), pin()));
 
   /* ---------- the wind ---------- */
@@ -189,8 +192,8 @@
     const pct = v => Math.round(v * 100) + "%";
     const trouble = r => [r.water >= 0.1 ? pct(r.water) + " water" : "", r.off >= 0.1 ? pct(r.off) + " off course" : "", r.sand >= 0.15 ? pct(r.sand) + " sand" : ""].filter(Boolean).join(", ");
     const why = best ? res.filter(r => trouble(r)).map(r => `${nm(r.club)}: ${trouble(r)}. `).join("") : "";
-    return `<div class="sim-cmp"><div class="sim-cmprow">${items}</div>
-      <small>${why}Average strokes for the hole over ${CMP_N} tee shots each with your bag's spread, aimed ${aimSet ? "at your target" : "down the hole line"}. An estimate from a rough bogey-golfer table.</small></div>`;
+    return `<div class="sim-cmphead"><button data-a="cmpx" class="sim-chip" aria-label="Close the comparison">✕</button><div class="sim-cmprow">${items}</div></div>
+      <small>${why}Average strokes for the hole over ${CMP_N} tee shots each with your bag's spread, aimed ${aimSet ? "at your target" : "down the hole line"}. An estimate from a rough bogey-golfer table.</small>`;
   }
 
   /* ---------- the bag ---------- */
@@ -224,6 +227,7 @@
 
   /* ---------- a new position: pick a club and an aim ---------- */
   function setup() {
+    clearTimeout(cardTimer); clearResult();
     read = null; aimSet = false; aim = null;
     if (H().done) { club = null; aim = null; return; }
     if (onGreen()) { club = "Putter"; aim = pin(); return; }
@@ -283,7 +287,7 @@
     }
     src.setData(fc);
   }
-  function clearSimMarkers() { simMarkers.forEach(m => m.remove()); simMarkers = []; golferM = ballM = aimM = aimLbl = null; }
+  function clearSimMarkers() { simMarkers.forEach(m => m.remove()); simMarkers = []; golferM = ballM = aimM = aimLbl = resM = null; }
   function mk(elem, ll, opts = {}) {
     const m = new maplibregl.Marker({ element: elem, anchor: opts.anchor || "center", offset: opts.offset || [0, 0], draggable: !!opts.drag }).setLngLat(ll).addTo(map);
     simMarkers.push(m); return m;
@@ -320,18 +324,60 @@
     if (!done || !H().shots.some(s => s.holed || s.gimme)) {
       ballM = mk(el("sim-ball"), b);
     }
-    const gEl = el("sim-golfer " + (pose || "addr")); gEl.innerHTML = curGolfer();
+    const gEl = el("sim-golfer sg-" + (mood || "addr")); gEl.innerHTML = curGolfer();
     golferM = mk(gEl, b, { anchor: "bottom", offset: [-16, 6] });
+    faceAim();
     if (aim && !done && !handoff) {
       const a = el("sim-aim"); a.title = "Your target: drag it, or tap the map";
       aimM = mk(a, aim, { drag: true });
-      aimM.on("drag", () => { aim = aimM.getLngLat().toArray(); aimSet = true; read = null; drawLines(); placeAimLabel(); });
+      aimM.on("drag", () => { aim = aimM.getLngLat().toArray(); aimSet = true; read = null; drawLines(); placeAimLabel(); faceAim(); });
       aimM.on("dragend", () => paint());
       // Above the target, or below it on the green, where the target sits by the flag.
       aimLbl = new maplibregl.Marker({ element: el("mk-label sim-aimlbl"), anchor: onGreen() ? "top" : "bottom", offset: [0, onGreen() ? 16 : -16] }).setLngLat(aim).addTo(map);
       simMarkers.push(aimLbl);
       placeAimLabel();
     }
+    if (resLbl) {
+      const e = el("sim-result" + (resLbl.pen ? " pen" : "")); e.textContent = resLbl.text;
+      resM = new maplibregl.Marker({ element: e, anchor: "top" }).setLngLat(resLbl.at).addTo(map);
+      simMarkers.push(resM); placeResult();
+    }
+  }
+  /** Drop the result label: the next swing starts, or the hole changes. */
+  function clearResult() { resLbl = null; if (resM) { resM.remove(); simMarkers = simMarkers.filter(m => m !== resM); resM = null; } }
+  /** Put the result label beside the ball, on the side away from the flag (below it, or above when the flag is below),
+      and keep it inside the map: it never sits on the green, and a ball near an edge doesn't push it off screen. */
+  function placeResult() {
+    if (!resM || !resLbl) return;
+    const e = resM.getElement(), w = e.offsetWidth, h = e.offsetHeight, W = map.getContainer().clientWidth, Hh = map.getContainer().clientHeight;
+    const b = map.project(resLbl.at), p = map.project(pin()), gap = 14, m = 6;
+    const below = gap, above = -(gap + h);
+    // The first choice is the side away from the flag; the other side if that would sit on the flag or the target
+    // (the pin's flag stands above it, the target and its distance sit around it), or run off the map.
+    const hits = dy => b.y + dy < p.y + 32 && b.y + dy + h > p.y - 36 && Math.abs(b.x - p.x) < w / 2 + 16;
+    const fits = dy => b.y + dy >= m && b.y + dy + h <= Hh - m;
+    const order = p.y > b.y + 8 ? [above, below] : [below, above];
+    let dy = order.find(d => fits(d) && !hits(d));
+    if (dy === undefined) dy = order.find(fits);
+    if (dy === undefined) dy = order[0];
+    let dx = 0;
+    if (b.x - w / 2 < m) dx = m - (b.x - w / 2); else if (b.x + w / 2 > W - m) dx = W - m - (b.x + w / 2);
+    resM.setOffset([dx, dy]);
+  }
+  /** The golfer's pose: addr, top (of the backswing) or finish. Only the pose class changes: the element also carries
+      MapLibre's marker classes, which position it, and a pose named plain "top" was hidden by the rule that hides
+      the app header (.top) during the practice round. Overwriting className lost both, and the golfer left the screen. */
+  /** Turn the golfer to face the target: the figure looks right, so it is mirrored when the target is left of the ball
+      on the screen (and that follows the map as it rotates). Only a class on the marker's element: the
+      marker's own transform positions it, so the mirror is applied to the drawing inside (see sim.css). */
+  function faceAim() {
+    const e = golferM && golferM.getElement(); if (!e || !map) return;
+    const to = aim || pin(), a = map.project(ballPos()), t = map.project(to);
+    if (Math.abs(t.x - a.x) > 10) e.classList.toggle("sg-left", t.x < a.x);   // a target nearly straight ahead keeps the last facing
+  }
+  function pose(p) {
+    const e = golferM && golferM.getElement(); if (!e) return;
+    e.classList.remove("sg-addr", "sg-top", "sg-finish", "sg-cheer", "sg-sulk"); e.classList.add("sg-" + p);
   }
   /** The other players' balls (a dot in their colour with an initial), and on a par 3 the tee shot to beat. */
   function drawGroupMarkers() {
@@ -416,6 +462,39 @@
     const src = map.getSource("green-lines"); if (!src) return;
     const info = on && onGreen() ? greenInfo(n) : null;
     src.setData(info ? info.lines : emptyFC());
+    calmGreen();
+  }
+  /* A calmer green, for the practice round only. The play screen shares these layers, so every property
+     touched here is remembered and put back by uncalm() when the sim closes. */
+  const calmWas = {};
+  function calmSet(kind, layer, prop, v) {
+    const key = kind + layer + prop;
+    if (!(key in calmWas)) calmWas[key] = kind === "paint" ? map.getPaintProperty(layer, prop) : map.getLayoutProperty(layer, prop);
+    if (kind === "paint") map.setPaintProperty(layer, prop, v); else map.setLayoutProperty(layer, prop, v);
+  }
+  function calmGreen() {
+    if (!map.getLayer("green-arrows") || !map.getLayer("sim-past")) return;
+    const g = on && onGreen(), reading = g && !!(read && read.c && read.c.path);
+    // Earlier shots fade once the ball is on the green; the current putt's own line (flight, roll, read) stays clear.
+    map.setPaintProperty("sim-past", "line-opacity", g ? 0.18 : 0.55);
+    // The read's dotted line and the arrows say it all: drop the contours while it shows.
+    calmSet("layout", "green-contours", "visibility", reading ? "none" : (calmWas["layoutgreen-contoursvisibility"] || "visible"));
+    // The 3.5 m grid carpets the green: keep every other arrow (a checkerboard, about 5 m apart), and every second one
+    // each way (7 m) once zoomed right in. Arrows keep their own length, so longer still means steeper.
+    const f = !g ? null : map.getZoom() >= ARROW_THIN_ZOOM
+      ? ["all", ["==", ["get", "k"], "arrow"], ["==", ["%", ["get", "gi"], 2], 0], ["==", ["%", ["get", "gj"], 2], 0]]
+      : ["all", ["==", ["get", "k"], "arrow"], ["==", ["%", ["+", ["get", "gi"], ["get", "gj"]], 2], 0]];
+    ["green-arrows-casing", "green-arrows"].forEach(id => {
+      if (!(("filter" + id) in calmWas)) calmWas["filter" + id] = map.getFilter(id);
+      map.setFilter(id, f || calmWas["filter" + id]);
+    });
+  }
+  const ARROW_THIN_ZOOM = 19.5;
+  function uncalm() {
+    map.off("zoomend", calmGreen);
+    if (map.getLayer("green-contours")) map.setLayoutProperty("green-contours", "visibility", calmWas["layoutgreen-contoursvisibility"] || "visible");
+    ["green-arrows-casing", "green-arrows"].forEach(id => { if (("filter" + id) in calmWas && map.getLayer(id)) map.setFilter(id, calmWas["filter" + id]); });
+    if (map.getLayer("sim-past")) map.setPaintProperty("sim-past", "line-opacity", 0.55);
   }
 
   /* ---------- the screen ---------- */
@@ -426,27 +505,32 @@
       <div class="sim-top" id="simTop"></div>
       <button class="sim-wind" id="simWind" data-a="wind" aria-label="Wind"></button>
       <div class="sim-bot" id="simBot">
-        <div class="sim-info" id="simInfo"></div>
+        <div class="sim-tip" id="simTip" hidden></div>
+        <div class="sim-row1"><div class="sim-info" id="simInfo"></div><div class="sim-chips" id="simChips" role="group" aria-label="Actions"></div></div>
+        <div class="sim-cmp" id="simCmp" hidden></div>
         <div class="sim-bag" id="simBag" role="group" aria-label="Clubs"></div>
         <div class="sim-pad" id="simPad" role="button" aria-label="Swing pad: drag down, then flick up">
-          <div class="sim-meter"><i></i><b style="left:${50 / SL.MAX_POWER}%"></b><b style="left:${75 / SL.MAX_POWER}%"></b><b class="full" style="left:${100 / SL.MAX_POWER}%"></b></div>
-          <div class="sim-padtxt"></div>
+          <div class="sim-meter"><i></i><b style="left:${50 / SL.MAX_POWER}%"></b><b style="left:${75 / SL.MAX_POWER}%"></b><b class="full" style="left:${100 / SL.MAX_POWER}%"></b><span class="sim-padtxt"></span></div>
+          <span class="sim-padscale"></span>
         </div>
         <div class="sim-banner" id="simBanner" hidden></div>
       </div>
-      <div class="sim-card" id="simCard" hidden></div>`;
+      <div class="sim-card" id="simCard" hidden></div>
+      <div class="sim-live" id="simLive" role="status" aria-live="polite"></div>`;
     document.querySelector(".mapwrap").appendChild(root);
-    topEl = root.querySelector("#simTop"); windEl = root.querySelector("#simWind"); infoEl = root.querySelector("#simInfo"); bagEl = root.querySelector("#simBag");
-    padEl = root.querySelector("#simPad"); meterEl = padEl.querySelector(".sim-meter i"); padTxt = padEl.querySelector(".sim-padtxt");
+    topEl = root.querySelector("#simTop"); windEl = root.querySelector("#simWind"); infoEl = root.querySelector("#simInfo"); chipsEl = root.querySelector("#simChips"); cmpEl = root.querySelector("#simCmp"); tipEl = root.querySelector("#simTip"); bagEl = root.querySelector("#simBag");
+    padEl = root.querySelector("#simPad"); meterEl = padEl.querySelector(".sim-meter i"); padTxt = padEl.querySelector(".sim-padtxt"); scaleEl = padEl.querySelector(".sim-padscale");
     cardEl = root.querySelector("#simCard"); bannerEl = root.querySelector("#simBanner");
     root.addEventListener("click", onClick);
+    tipEl.addEventListener("click", toggleTip);
     cardEl.addEventListener("input", onGpInput); cardEl.addEventListener("change", onGpInput);
     padEl.addEventListener("pointerdown", padDown);
     padEl.addEventListener("pointermove", padMove);
     padEl.addEventListener("pointerup", padUp);
     padEl.addEventListener("pointercancel", () => { g = null; padIdle(); });
     cardEl.addEventListener("input", onWindInput); cardEl.addEventListener("change", onWindInput);
-    map.on("rotate", () => { if (on) turnArrow(); });
+    map.on("rotate", () => { if (on) { turnArrow(); faceAim(); } });
+    map.on("move", () => { if (on) placeResult(); });
   }
 
   function scoreSoFar() {
@@ -464,40 +548,55 @@
     } else topEl.innerHTML = `
       <button data-a="exit" class="sim-x" aria-label="Leave the practice round">✕</button>
       <button data-a="prev" aria-label="Previous hole">‹</button>
-      <div class="sim-hole"><b>Hole ${n} · Par ${h.par}</b><span>${h.yards} yds · ${d.done ? "finished" : "shot " + (SL.holeStrokes(d) + 1)}</span></div>
+      <div class="sim-hole"><b>Hole ${n} · Par ${h.par}</b><span>${todayYds()} yds today<i class="sim-shotn"> · ${d.done ? "finished" : "shot " + (SL.holeStrokes(d) + 1)}</i></span></div>
       <button data-a="next" aria-label="Next hole">›</button>
       <div class="sim-score"><b>${sc.k ? fmtDiff(sc.s - sc.p) : "E"}</b><span>${sc.k ? "thru " + sc.k : "practice"}</span></div>
       <button data-a="card" class="sim-sm">Card</button>`;
-    // What the ball is sitting in, how far it is, and any undo.
+    // The sheet never changes height: one info line (lie, distance, a short note; the rest on tap), one row of
+    // action chips that scrolls sideways, the bag, the pad. Long text goes to the tip that floats over the map.
     const lie = curLie(), f = club && club !== "Putter" ? factor() : null;
+    const chips = [], tip = [];
     let info;
     if (d.done) {
       const s = SL.holeStrokes(d);
-      info = `<span class="sim-msg">${d.pickedUp ? "Picked up at " + s : s + " · " + esc(scoreName(s, h.par))}</span>${group ? "" : `<button data-a="replay" class="sim-sm">Replay hole</button>`}`;
+      info = `<span class="sim-msg">${d.pickedUp ? "Picked up at " + s : s + " · " + esc(scoreName(s, h.par))}</span>`;
+      if (!group) chips.push(`<button data-a="replay" class="sim-sm sim-chip">Replay hole</button>`);
     } else if (onGreen()) {
       const ft = Math.round(meters(ballPos(), pin()) / SL.FT), gr = GREEN_GRID(n);
       info = `<span class="lie lie-green">Green</span><span class="sim-msg"><b>${ft} ft</b> putt${gr ? "" : " · no slope data, plays flat"}</span>`;
-      if (read && read.c) info += `<span class="sim-read">${read.c.why ? esc(read.c.why) : esc(read.c.aimShort || read.c.aim) + " · like " + read.c.playsFt + " ft"}</span>`;
+      tip.push(`Green: ${ft} ft putt${gr ? "" : ", no slope data, plays flat"}.`);
+      if (read && read.c) {
+        const rt = read.c.why ? read.c.why : (read.c.aimShort || read.c.aim) + " · plays like " + readPlaysFt() + " ft";
+        chips.push(`<button data-a="tip" class="sim-chip sim-readchip">${esc(rt)}</button>`); tip.push("Caddy read: " + rt);
+      }
     } else {
       const k = lie.k === "tee" ? "fairway" : lie.k;
       const pl = fromPlan && samePlan(planFor(n), { club, aim }) ? " · 📌 your plan" : "";
       info = `<span class="lie lie-${esc(k)}">${esc(lie.label)}</span><span class="sim-msg"><b>${toPinYds()}</b> to pin${f && f.note ? " · " + esc(f.note) : ""}${pl}</span>`;
-      if (canCompare()) info += `<button data-a="which" class="sim-sm" title="Play the tee shot ${CMP_N} times with 2–3 clubs">Which club?</button>`;
+      tip.push(`${lie.label}: ${toPinYds()} to the pin${f && f.note ? ". " + f.note : ""}${pl}`);
+      if (canCompare()) chips.push(`<button data-a="which" class="sim-sm sim-chip" title="Play the tee shot ${CMP_N} times with 2–3 clubs">Which club?</button>`);
     }
-    // A group round's Mulligan is on the hand-off banner, for the player who just hit; plans stay out of it.
-    if (!group && d.shots.length && !busy) info += `<button data-a="mull" class="sim-sm" title="Take the last shot back">↶ Mulligan</button>`;
-    if (!group && d.shots.length === 1 && !d.done && !busy && teeShot()) info += planBtn();
     const wl = handoff ? "" : windLine();      // nobody is aiming during the hand-off
     if (wl) {
       const dr = SL.windEffect({ ...holeWind(), gust: null, brg: shotBrg(), club, carry: clubYds(club) * bag()[club].cf }).drift;
-      info += `<span class="sim-wl"><span>${esc(wl)}</span>${Math.abs(dr) >= 3 && !d.done ? (windAimed() ? `<button class="sim-sm sim-saved" disabled>✓ wind aim</button>` : `<button data-a="windaim" class="sim-sm" title="Move the target to allow for the wind">Wind aim</button>`) : ""}</span>`;
+      tip.push(wl);
+      chips.push(Math.abs(dr) >= 3 && !d.done ? (windAimed() ? `<button class="sim-sm sim-chip sim-saved" disabled>✓ wind aim</button>` : `<button data-a="windaim" class="sim-sm sim-chip" title="Move the target to allow for the wind">Wind aim</button>`) : "");
+      chips.push(`<button data-a="tip" class="sim-chip sim-windchip">${esc(wl)}</button>`);
     }
-    info += cmpHTML();
+    // A group round's Mulligan is on the hand-off banner, for the player who just hit; plans stay out of it.
+    if (!group && d.shots.length === 1 && !d.done && !busy && teeShot()) chips.push(planBtn());
+    if (!group && d.shots.length && !busy) chips.push(`<button data-a="mull" class="sim-sm sim-chip" title="Take the last shot back">↶ Mulligan</button>`);
     if (group && G.holeDone(rnd, n)) {          // everyone is in: the way on, if the hole card was closed
       const at = rnd.route.indexOf(n), last = at >= rnd.route.length - 1;
-      info += `<button data-a="${last ? "gp-round" : "gp-next"}" class="sim-sm primary">${last ? "Final card ›" : `Next: Hole ${rnd.route[at + 1]} ›`}</button>`;
+      chips.unshift(`<button data-a="${last ? "gp-round" : "gp-next"}" class="sim-sm sim-chip primary">${last ? "Final card ›" : `Next: Hole ${rnd.route[at + 1]} ›`}</button>`);
     }
-    infoEl.innerHTML = info;
+    const cmpH = cmpHTML();
+    infoEl.innerHTML = `<button data-a="tip" class="sim-line" aria-label="Show the full note">${info}</button>`;
+    chipsEl.innerHTML = chips.join("");
+    cmpEl.innerHTML = cmpH; cmpEl.hidden = !cmpH;
+    root.querySelector("#simBot").classList.toggle("cmpon", !!cmpH);   // the averages take the chips' and the bag's place
+    tipText = tip.map(t => `<p>${esc(t)}</p>`).join("");
+    if (tipEl.hidden === false) { if (tipText) tipEl.innerHTML = tipText; else tipEl.hidden = true; }
     // The bag, or the putter and green speed on the green.
     if (d.done) bagEl.innerHTML = "";
     else if (onGreen()) {
@@ -522,7 +621,7 @@
     paintWind();
     // The hand-off banner takes the swing pad's place at the same height, so the map doesn't move between turns.
     padEl.hidden = !!handoff; bannerEl.hidden = !handoff;
-    bagEl.style.visibility = handoff ? "hidden" : "";
+    bagEl.hidden = !!handoff;                  // the banner takes the bag row's space too (sim-group.css)
     if (handoff) bannerEl.innerHTML = GU.handoffBanner(bannerVM(), CH ? CH.svg : null);
     padEl.classList.toggle("off", !!d.done || busy);
     if (!g) padIdle();
@@ -541,20 +640,37 @@
     padEl.classList.remove("over");
     padTxt.textContent = H().done ? "Hole finished" : busy ? "…" :
       onGreen() ? "Drag down for pace, flick up to putt" : "Drag down to swing back, then flick up";
+    scaleEl.textContent = onGreen() && !H().done && !busy ? puttScaleNow() + " ft pad" : "";
+  }
+  let tipText = "", tipTimer = 0;
+  function toggleTip() {
+    clearTimeout(tipTimer);
+    if (!tipEl.hidden || !tipText) { tipEl.hidden = true; return; }
+    tipEl.innerHTML = tipText; tipEl.hidden = false;
+    tipTimer = setTimeout(() => { tipEl.hidden = true; }, 8000);
   }
   let lastTop = -1, lastBot = -1;
+  // A phone on its side docks the sheet to the right (sim.css), so the map keeps the height under the top bar.
+  const SIDE = matchMedia("(orientation: landscape) and (max-height: 500px)");
+  let lastSide = -1;
   function layout() {
-    const t = topEl.offsetHeight, b = root.querySelector("#simBot").offsetHeight;
-    if (t === lastTop && b === lastBot) return;
-    lastTop = t; lastBot = b;
+    const bot = root.querySelector("#simBot"), side = SIDE.matches;
+    const t = topEl.offsetHeight, b = side ? 0 : bot.offsetHeight, w = side ? bot.offsetWidth : 0;
+    if (t === lastTop && b === lastBot && w === lastSide) return;
+    lastTop = t; lastBot = b; lastSide = w;
     document.body.style.setProperty("--sim-top", t + "px");
     document.body.style.setProperty("--sim-bot", b + "px");
+    document.body.style.setProperty("--sim-side", w + "px");
     map.resize();
   }
 
   function renderCard(force) {
+    const wasHole = cardEl.classList.contains("holecard");
+    cardEl.classList.toggle("holecard", card === "hole");
     if (!card) { cardEl.hidden = true; return; }
+    const slide = card === "hole" && !wasHole && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     cardEl.hidden = false;
+    if (slide) { cardEl.classList.add("rising"); void cardEl.offsetHeight; cardEl.classList.remove("rising"); }
     if (card === "wind") { if (force || !cardEl.querySelector("[data-windform]")) cardEl.innerHTML = windCard(); return; }   // keep what you are typing
     if (card === "players") {
       if (force || !cardEl.querySelector(".sg-players")) {
@@ -576,7 +692,7 @@
       cardEl.innerHTML = `<div class="sim-cardin">
         <p class="sim-k">Hole ${n} · Par ${HOLES[n].par}</p>
         <p class="sim-big">${d.pickedUp ? "Picked up" : s}</p>
-        <p class="sim-name">${d.pickedUp ? s + " strokes" : esc(scoreName(s, HOLES[n].par))}</p>
+        <p class="sim-name ${d.pickedUp ? "over" : s < HOLES[n].par ? "under" : s === HOLES[n].par ? "par" : s - HOLES[n].par >= 2 ? "dbl" : "over"}">${d.pickedUp ? s + " strokes" : esc(scoreName(s, HOLES[n].par))}</p>
         <p class="sim-k">${putts} putt${putts === 1 ? "" : "s"}${pen ? " · " + pen + " penalt" + (pen === 1 ? "y" : "ies") : ""}</p>
         <button data-a="${n < NH ? "nexthole" : "round"}" class="primary">${n < NH ? "Next: Hole " + (n + 1) + " ›" : "Round summary"}</button>
         ${teeShot() ? `<div class="sim-plan">${planBtn()}<span>${esc(teeShot().club)} off the tee${planFor(n) && !samePlan(planFor(n), teeShot()) ? " · replaces " + esc(SL.planText(planFor(n), HOLES[n].line).replace(/^Plan: /, "")) : ""}</span></div>` : ""}
@@ -584,14 +700,14 @@
     } else {
       const sc = scoreSoFar(), all = plans().holes, np = Object.keys(all).filter(k => HOLES[k]).length;
       const half = (from, label) => {
-        let hn = "", par = "", s = "", pr = "", pt = 0, tt = 0, pk = 0;
+        let hn = "", par = "", yd = "", s = "", pr = "", pt = 0, tt = 0, pk = 0;
         for (let i = from; i < from + 9 && i <= NH; i++) {
           const d = peek(i), v = d && d.done ? SL.holeStrokes(d) : null, pl = all[i];
-          hn += `<td class="hn${i === n ? " cur" : ""}" data-hole="${i}">${i}</td>`; par += `<td>${HOLES[i].par}</td>`; s += `<td>${v ?? ""}</td>`;
+          hn += `<td class="hn${i === n ? " cur" : ""}" data-hole="${i}">${i}</td>`; par += `<td>${HOLES[i].par}</td>`; yd += `<td class="sim-pl">${HOLES[i].yards}</td>`; s += `<td>${v ?? ""}</td>`;
           pr += `<td class="sim-pl"${pl ? ` title="${esc(SL.planText(pl, HOLES[i].line))}"` : ""}>${pl ? esc(SHORT[pl.club] || pl.club) : ""}</td>`;
           pt += HOLES[i].par; if (v != null) tt += v; if (pl) pk++;
         }
-        return `<table class="sc"><tr><th>Hole</th>${hn}<td class="tot">${label}</td></tr><tr><th>Par</th>${par}<td class="tot">${pt}</td></tr><tr><th>Sim</th>${s}<td class="tot">${tt || ""}</td></tr>` +
+        return `<table class="sc"><tr><th>Hole</th>${hn}<td class="tot">${label}</td></tr><tr><th>Par</th>${par}<td class="tot">${pt}</td></tr><tr><th>Yds</th>${yd}<td class="tot"></td></tr><tr><th>Sim</th>${s}<td class="tot">${tt || ""}</td></tr>` +
           `<tr><th>Plan</th>${pr}<td class="tot">${pk || ""}</td></tr></table>`;
       };
       cardEl.innerHTML = `<div class="sim-cardin sim-wide">
@@ -731,10 +847,11 @@
   /* ---------- the swing pad ---------- */
   function padDown(e) {
     if (busy || H().done || card || handoff) return;
-    pose = null;
+    mood = null;
+    clearResult();
     try { padEl.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety: the drag still works inside the pad */ }
-    g = { x0: e.clientX, y0: e.clientY, low: { x: e.clientX, y: e.clientY }, phase: "back", pts: [], scaleFt: onGreen() ? SL.puttScaleFt(meters(ballPos(), pin()) / SL.FT) : 0 };
-    if (golferM) golferM.getElement().className = "sim-golfer addr";
+    g = { x0: e.clientX, y0: e.clientY, low: { x: e.clientX, y: e.clientY }, phase: "back", pts: [], scaleFt: onGreen() ? puttScaleNow() : 0, playsFt: onGreen() ? myReadFt() : 0 };
+    pose("addr");
     e.preventDefault();
   }
   function padMove(e) {
@@ -749,23 +866,32 @@
     }
     const pull = Math.max(0, g.low.y - g.y0), power = Math.min(SL.MAX_POWER, pull / MAXPULL);
     meterEl.style.width = (power / SL.MAX_POWER * 100) + "%";
-    padEl.classList.toggle("over", power > 1);
-    if (golferM) golferM.getElement().className = "sim-golfer " + (power > 0.25 ? "top" : "addr");
-    if (onGreen()) { const ft = Math.round(power * g.scaleFt); padTxt.textContent = `Like ${an(ft)} ${ft} ft putt on flat ground${power > 1 ? " · past the scale" : ""}`; }
+    // Call it an overswing only when the readout shows more than 100%: a thumb lands on fractions of a pixel, and
+    // "100% · overswing" contradicts itself. (Past 100% by a hair, the extra spread is negligible anyway.)
+    const pct = Math.round(power * 100), over = pct > 100;
+    padEl.classList.toggle("over", over);
+    pose(power > 0.25 ? "top" : "addr");
+    if (onGreen()) {
+      // The pace is a flat-ground distance. With the caddy's read on, the number to dial is what the putt plays like;
+      // without one, say plainly that slope isn't counted (when the green has any).
+      const ft = Math.round(power * g.scaleFt);
+      const note = g.playsFt ? ` · plays like ${g.playsFt} ft` : GREEN_GRID(n) ? " · flat, no read" : "";
+      padTxt.textContent = `Pace ${ft} ft${note}${over ? " · past the scale" : ""}`;
+    }
     else {
       const yds = Math.round(bag()[club].total * SL.powerCurve(power).dist * factor().dist * windMul(club));
-      padTxt.textContent = `${Math.round(power * 100)}% · about ${yds} yds${power > 1 ? " · overswing: more spread" : ""}`;
+      padTxt.textContent = `${pct}% · about ${yds} yds${over ? " · overswing: more spread" : ""}`;
     }
   }
   function padUp(e) {
     if (!g) return;
     const s = g; g = null;
-    if (s.phase !== "flick") { padIdle(); if (golferM) golferM.getElement().className = "sim-golfer addr"; if (s.low.y - s.y0 > 10) toast("Now flick up to swing"); return; }
+    if (s.phase !== "flick") { padIdle(); pose("addr"); if (s.low.y - s.y0 > 10) toast("Now flick up to swing"); return; }
     const up = { x: e.clientX, y: e.clientY }, dx = up.x - s.low.x, dy = up.y - s.low.y, L = Math.hypot(dx, dy) || 1;
     let wander = 0;
     s.pts.forEach(p => { const cr = (dx * (p.y - s.low.y) - dy * (p.x - s.low.x)) / L; if (Math.abs(cr) > Math.abs(wander)) wander = cr; });
     const sw = SL.swingFromGesture({ pull: Math.max(0, s.low.y - s.y0), maxPull: MAXPULL, dx, dy, wander });
-    if (!sw) { padIdle(); if (golferM) golferM.getElement().className = "sim-golfer addr"; toast("Drag down further, then flick up quickly"); return; }
+    if (!sw) { padIdle(); pose("addr"); toast("Drag down further, then flick up quickly"); return; }
     onGreen() ? hitPutt(sw, s.scaleFt) : hit(sw);
   }
 
@@ -780,13 +906,8 @@
     if (r.holed) shot.holed = true;
     play({ flight: r.flight, roll: r.roll, land: r.land }, () => {
       const d = H(); pushShot(d, shot);
-      let msg = `${club === "Driver" ? "Driver" : club} · ${r.carryYds} carry`;
-      if (r.kind === "water") msg = `Water! +1 stroke, dropped where it went in`;
-      else if (r.kind === "off") msg = `Off the course! +1 stroke, play again from the same spot`;
-      else if (r.holed) msg = SL.holeStrokes(d) === 1 ? "Hole in one!" : "In the hole!";
-      else msg += ` · ${r.totalYds} yds · ${rl.label}`;
-      if (r.wind && r.wind.mph > 0 && !r.holed && r.kind === "ok") msg += ` · ${SL.windWords(r.wind).toLowerCase()}`;
-      after(msg, r.holed, { shot, lie0 });
+      after(SL.shotLabel({ club, carry: r.carryYds, total: r.totalYds, lie: rl.label, kind: r.kind, holed: r.holed, ace: r.holed && SL.holeStrokes(d) === 1,
+        wind: r.wind && r.wind.mph > 0 && !r.holed && r.kind === "ok" ? SL.windWords(r.wind).toLowerCase() : "", swing: SL.swingWords(sw) }), r.holed, null, { shot, lie0 });
     });
   }
   /** Save a shot; in a group round it gets its place in the order of play on this hole. */
@@ -806,35 +927,40 @@
     play({ flight: path, roll: [], land: rest, putt: true }, () => {
       const d = H(); pushShot(d, shot);
       const left = meters(rest, p), info = { shot, lie0: { k: "green" }, left };
-      if (r.holed) { after("In the hole!", true, info); return; }
+      if (r.holed) { after(SL.shotLabel({ holed: true }), true, null, info); return; }
       if (left <= gimmeM()) {
         pushShot(d, { club: "Putter", from: rest, to: p, k: "green", lie: "Green", own: true, pen: 0, gimme: true });
-        after(`Inside ${Math.round(gimmeM() / SL.FT)} ft: that's good`, true, { ...info, gimme: true }); return;
+        const gl = SL.shotLabel({ gimme: true });       // "Inside 2 ft": a group round gives 3
+        after({ ...gl, text: gl.text.replace(/\d+ ft/, Math.round(gimmeM() / SL.FT) + " ft") }, true, rest, { ...info, gimme: true }); return;
       }
-      after(rl.k === "green" ? `${Math.round(left / SL.FT)} ft left${r.ran ? " · it kept running" : ""}` : `Off the green · ${rl.label}`, false, info);
+      after(SL.shotLabel({ putt: true, lie: rl.k === "green" ? "Green" : rl.label, ftLeft: Math.round(left / SL.FT), ran: r.ran }), false, null, info);
     });
   }
-  function after(msg, holed, info) {
-    const d = H(), pickup = group ? G.pickupAt(HOLES[n].par) : PICKUP;
+  /** lbl: {text, pen} from SL.shotLabel. The words go by the ball (not a toast over the green), and to screen readers.
+      info: {shot, lie0, gimme} for the group round's banter and the golfer's mood. */
+  function after(lbl, holed, at, info) {
+    const d = H(), hn = n, pickup = group ? G.pickupAt(HOLES[n].par) : PICKUP;
     if (holed) d.done = true;
-    else if (SL.holeStrokes(d) >= pickup) { d.done = true; d.pickedUp = true; msg = `Picked up at ${pickup}`; }
+    else if (SL.holeStrokes(d) >= pickup) { d.done = true; d.pickedUp = true; lbl = SL.shotLabel({ pickedUp: true, pickup }); }
     save();
     trace = null; busy = false;
-    if (group) { groupAfter(msg, info || {}); return; }
+    document.getElementById("simLive").textContent = lbl.text;
+    // setup() clears the last result, so the new one goes in after it.
+    const label = text => { resLbl = { text: text || lbl.text, pen: lbl.pen, at: at || ballPos() }; };
+    if (group) { groupAfter(lbl.text, info || {}, label); return; }
     // The character celebrates a birdie or better holed, and sulks in the water.
     const sh = info && info.shot;
-    pose = d.done && !d.pickedUp && SL.holeStrokes(d) < HOLES[n].par ? "cheer" : sh && sh.kind === "water" ? "sulk" : null;
-    toast(msg);
-    setup();
-    if (d.done) card = "hole";
+    mood = d.done && !d.pickedUp && SL.holeStrokes(d) < HOLES[n].par ? "cheer" : sh && sh.kind === "water" ? "sulk" : null;
+    setup(); label();
+    // The hole is finished: let the last putt drop and the green stay in view, then slide the card up from the bottom.
+    if (d.done) cardTimer = setTimeout(() => { if (on && n === hn && H().done && !card) { card = "hole"; renderCard(); } }, 1000);
     paint(); camera(true);
   }
 
   /** Fly (or roll) the ball along its path, then call done. */
   function play(path, done) {
     busy = true; paint();
-    const gEl = golferM && golferM.getElement();
-    if (gEl) gEl.className = "sim-golfer finish";
+    pose("finish");
     const flight = path.flight, N = flight.length - 1;
     const lenM = flight.reduce((a, p, i) => i ? a + meters(flight[i - 1], p) : 0, 0);
     const T = path.putt ? Math.min(2600, 500 + lenM * 130) : Math.min(2300, 700 + lenM * 4.5);
@@ -902,7 +1028,7 @@
     rnd = r; group = !!(r && r.players);
     if (group && !was) { soloWs = ws; soloStimp = stimp; }
     if (!group && was) { ws = soloWs; stimp = soloStimp; }
-    handoff = null; pose = null; bagCache = null; cmp = null; read = null;
+    handoff = null; mood = null; bagCache = null; cmp = null; read = null;
     clearTimeout(doneTimer);
     if (!group) { turn = null; return; }
     ws = groupWind(r); stimp = r.opts.stimp || 8;
@@ -919,19 +1045,20 @@
   const groupOver = r => r.route.every(k => G.holeDone(r, k));
 
   /** After a shot in a group round: the shout, then the next player (or the hole card when everyone is in). */
-  function groupAfter(msg, info) {
+  // The shout goes on the hand-off banner. When nobody else is up (a putt-out, a re-tee, the hole done), it goes by
+  // the hitter's ball instead, like a solo result: label(text), which stays until the next swing.
+  function groupAfter(msg, info, label) {
     const hitter = who(), line = shotLineFor(hitter, info, msg);
-    pose = line.pose || null;
+    mood = line.pose || null;
     const next = G.nextToPlay(rnd, n, pin(), yards);
     clearTimeout(doneTimer);
-    if (!next) {
-      handoff = null; toast(line.text); setup(); paint(); camera(true);
-      // A moment to see the last ball drop, then the hole card.
-      doneTimer = setTimeout(() => { if (on && group && !card && G.holeDone(rnd, n)) { card = "ghole"; renderCard(); } }, 1400);
+    if (!next || next === hitter) {
+      handoff = null; setup(); label(line.text); paint(); camera(true);
+      // Everyone is in: a moment to see the last ball drop, then the hole card.
+      if (!next) doneTimer = setTimeout(() => { if (on && group && !card && G.holeDone(rnd, n)) { card = "ghole"; renderCard(); } }, 1400);
       return;
     }
-    if (next === hitter) { handoff = null; toast(line.text); setup(); paint(); camera(true); return; }   // a putt-out, or a re-tee
-    handoff = { from: hitter, next, line, pose };
+    handoff = { from: hitter, next, line, pose: mood };
     setup(); paint(); camera(true);
   }
   /** The banter line for the shot just hit (sim-banter.js), with what it needs to know about the others' balls. */
@@ -1122,7 +1249,7 @@
   function nextGroupHole() {
     if (rnd.at >= rnd.route.length - 1) { card = "ground"; renderCard(); return; }
     rnd.at++; save();
-    n = rnd.route[rnd.at]; card = null; pose = null;
+    n = rnd.route[rnd.at]; card = null; mood = null;
     const nx = G.nextToPlay(rnd, n, pin(), yards);
     if (nx && nx !== turn) handoff = { from: null, next: nx };   // honours: hand the phone over
     else { turn = nx || turn; handoff = null; }
@@ -1170,13 +1297,13 @@
       case "gp-share": if (group) share(); return true;
       case "gp-end": if (group) endGroup(); return true;
       case "ho-go":
-        if (handoff) { turn = handoff.next; handoff = null; pose = null; setup(); paint(); camera(true); }
+        if (handoff) { turn = handoff.next; handoff = null; mood = null; setup(); paint(); camera(true); }
         return true;
       case "ho-mull": case "ho-breakfast": {
         const pid = handoff && handoff.from; if (!pid) return true;
         const un = G.undoLast(rnd, n); if (!un) return true;
         G.spend(rnd, un.pid, a === "ho-breakfast" ? "breakfast" : "mull");
-        turn = un.pid; handoff = null; pose = null; card = null; clearTimeout(doneTimer); save();
+        turn = un.pid; handoff = null; mood = null; card = null; clearTimeout(doneTimer); save();
         setup(); paint(); camera(true);
         toast(a === "ho-breakfast" ? `Breakfast ball: ${P(un.pid).name} hits again, free` : `Mulligan: ${P(un.pid).name} takes it again`);
         return true;
@@ -1189,13 +1316,13 @@
   function goHole(k) {
     if (group) return;                       // a group round goes hole by hole, in order: skins carry, honours
     n = ((k - 1 + NH) % NH) + 1; rnd.hole = n; save();
-    pose = null; card = null; setup(); paint(); camera(true);
+    mood = null; card = null; setup(); paint(); camera(true);
   }
   function onClick(e) {
     const t = e.target.closest("button, td[data-hole]"); if (!t) return;
     if (t.dataset.hole) { goHole(+t.dataset.hole); return; }
     if (busy && t.dataset.a !== "exit") return;
-    if (t.dataset.c && !t.dataset.a) { club = t.dataset.c; if (!aimSet) aimFor(club); paint(); return; }
+    if (t.dataset.c && !t.dataset.a) { club = t.dataset.c; cmp = null; if (!aimSet) aimFor(club); paint(); return; }
     if (G && GU && onGroupClick(t)) return;
     // In a group round: no jumping holes, no replays, no solo mulligan, bag or green speed, no plans.
     if (group && ["prev", "next", "nexthole", "replay", "mull", "bag", "speed", "which", "plan", "newround"].includes(t.dataset.a)) return;
@@ -1221,8 +1348,8 @@
         cardBack = null; card = back; if (back !== "players") draft = back === null ? null : draft;
         renderCard(true); break;
       }
-      case "replay": rnd.holes[n] = { shots: [], done: false }; save(); pose = null; card = null; setup(); paint(); camera(true); toast(`Hole ${n} again, from the tee`); break;
-      case "newround": rnd = newRound(); n = 1; pose = null; card = null; setup(); paint(); camera(true); toast("New practice round, hole 1"); break;
+      case "replay": rnd.holes[n] = { shots: [], done: false }; save(); mood = null; card = null; setup(); paint(); camera(true); toast(`Hole ${n} again, from the tee`); break;
+      case "newround": rnd = newRound(); n = 1; mood = null; card = null; setup(); paint(); camera(true); toast("New practice round, hole 1"); break;
       case "bag": bagMode = bagMode === "learned" ? "default" : "learned"; lsSet(BAG_KEY, bagMode);
         if (!aimSet) aimFor(club);
         toast(bagMode === "learned" ? `My bag: ${learnedCount()} club${learnedCount() === 1 ? "" : "s"} from your rounds (3+ shots each), the rest default` : "Default bag for every club");
@@ -1230,7 +1357,7 @@
       case "mull": {
         const d = H();
         if (d.shots.length && d.shots[d.shots.length - 1].gimme) d.shots.pop();
-        d.shots.pop(); d.done = false; delete d.pickedUp; save(); pose = null; card = null; setup(); paint(); camera(true); toast("Mulligan: take it again");
+        d.shots.pop(); d.done = false; delete d.pickedUp; save(); mood = null; card = null; setup(); paint(); camera(true); toast("Mulligan: take it again");
         break;
       }
       case "speed": {
@@ -1241,14 +1368,30 @@
       case "read": showRead(); break;
       case "plan": savePlan(); break;
       case "which": compare(); break;
+      case "cmpx": cmp = null; paint(); break;
+      case "tip": toggleTip(); break;
     }
+  }
+  // What the caddy's read plays like, in whole feet and never under 1 (a steep downhill can round to 0).
+  function readPlaysFt() {
+    const p = read && read.c && read.c.playsFt;
+    return Number.isFinite(p) ? Math.max(1, Math.round(p)) : 0;
+  }
+  // The pad's putt scale: from the real distance, or from what the read says it plays like if that is longer.
+  function myReadFt() {
+    const b = ballPos();
+    const mine = read && read.c && !read.c.why && read.from && read.from[0] === b[0] && read.from[1] === b[1];
+    return mine ? readPlaysFt() : 0;
+  }
+  function puttScaleNow() {
+    return SL.puttScaleFt(Math.max(meters(ballPos(), pin()) / SL.FT, myReadFt()));
   }
   function showRead() {
     const b = ballPos();
     infoEl.querySelector(".sim-msg").insertAdjacentHTML("beforeend", " · reading…");
     setTimeout(() => {
       const c = caddyRead(n, b);
-      read = { c };
+      read = { c, from: b };
       if (c && c.aimPt) { aim = c.aimPt; aimSet = true; }
       paint();
     }, 30);
@@ -1265,6 +1408,7 @@
     ["shots", "dots", "putt", "green-lines"].forEach(id => { const s = map.getSource(id); if (s) s.setData(emptyFC()); });
     drawGreen();
     document.body.classList.add("simming");
+    map.on("zoomend", calmGreen);
     document.getElementById("menu").open = false;
     ensureLayers();
     if (!root) build();
@@ -1286,22 +1430,29 @@
     on = false; busy = false; trace = null; g = null;
     // Put the solo wind and green speed back; the group round stays saved, and open() comes back to it.
     if (group) { ws = soloWs; stimp = soloStimp; group = false; }
-    handoff = null; pose = null; clearTimeout(doneTimer);
-    clearSimMarkers(); drawLines();
+    handoff = null; mood = null; clearTimeout(doneTimer);
+    clearSimMarkers(); drawLines(); uncalm();
     const gl = map.getSource("green-lines"); if (gl) gl.setData(emptyFC());
     root.hidden = true;
     document.body.classList.remove("simming");
-    document.body.style.removeProperty("--sim-top"); document.body.style.removeProperty("--sim-bot");
+    document.body.style.removeProperty("--sim-top"); document.body.style.removeProperty("--sim-bot"); document.body.style.removeProperty("--sim-side");
     map.resize();
     render(true);
   }
 
   /* ---------- hooks for the page ---------- */
+  /** A tap past what the selected club reaches at 100% (a little slack for rounding) says so. Never blocks the tap. */
+  function farNote(p) {
+    if (!club || club === "Putter" || onGreen()) return "";
+    const reach = clubYds(club), d = Math.round(yards(ballPos(), p));
+    return d > reach * 1.02 + 1 ? `Past your ${club.toLowerCase()}: ${d} yds (it reaches ${reach})` : "";
+  }
   function onMapTap(p) {
     if (!on) return false;
     if (busy || H().done || card || handoff) return true;
     aim = p; aimSet = true; read = null;
-    paint();
+    const far = farNote(p); if (far) toast(far);
+    faceAim(); paint();
     return true;
   }
   function onRender() { if (on && !busy) paint(); }

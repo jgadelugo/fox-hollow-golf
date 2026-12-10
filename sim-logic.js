@@ -89,24 +89,30 @@
     let k0 = 1, bestD = Infinity;
     for (let i = 1; i < pts.length; i++) { const d = segDistM([0, 0], pts[i - 1], pts[i]); if (d < bestD) { bestD = d; k0 = i; } }
     for (let i = k0; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 2));
+      const a = pts[i - 1], b = pts[i], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
       // On the ball's own segment, walk on from the ball's spot on it, never back toward the tee.
-      const t0 = i === k0 && L ? Math.max(0, Math.min(1, (-a[0] * (b[0] - a[0]) - a[1] * (b[1] - a[1])) / (L * L))) : 0;
-      for (let s = 0; s <= n; s++) {
-        const t = t0 + (1 - t0) * s / n, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-        if (Math.hypot(q[0], q[1]) >= want) return fr.ll(q);
-      }
+      const t0 = i === k0 && L ? Math.max(0, Math.min(1, (-a[0] * dx - a[1] * dy) / (L * L))) : 0;
+      const at = t => [a[0] + dx * t, a[1] + dy * t];
+      if (Math.hypot(...at(t0)) >= want) return fr.ll(at(t0));
+      if (Math.hypot(...at(1)) < want) continue;
+      // The ball-to-point distance crosses `want` on this segment: solve |a + t(b-a)| = want exactly
+      // (the later root: the segment enters the circle from inside at t0).
+      const A = L * L, B = a[0] * dx + a[1] * dy, C = a[0] * a[0] + a[1] * a[1] - want * want;
+      const t = L ? (-B + Math.sqrt(Math.max(0, B * B - A * C))) / A : 1;
+      return fr.ll(at(Math.max(t0, Math.min(1, t))));
     }
     return pin;
   }
 
-  /** The club to start with: the driver off a par 4 or 5 tee, else the longest club that doesn't fly past the
-      pin (never the driver off the ground). */
+  /** The club to start with: the driver off a par 4 or 5 tee; otherwise the shortest club whose full swing
+      reaches `toPin` (club up and swing easier, so the shot never needs an overswing). Never the driver off
+      the ground. If no club reaches, the longest one allowed. `toPin` is the plays-like distance, with
+      lie and wind already applied to each club's total. */
   function pickClub(bag, toPin, onTee, par) {
     if (onTee && par >= 4 && bag.Driver) return "Driver";
-    const ok = BAG_ORDER.filter(c => bag[c] && bag[c].total <= toPin + 5 && (onTee || c !== "Driver"));
-    if (ok.length) return ok[0];
-    return ["LW", "SW", "GW", "PW"].find(c => bag[c]) || BAG_ORDER.filter(c => bag[c]).slice(-1)[0];
+    const ok = BAG_ORDER.filter(c => bag[c] && (onTee || c !== "Driver"));       // longest first
+    const reach = ok.filter(c => bag[c].total >= toPin);
+    return reach.length ? reach[reach.length - 1] : ok[0];
   }
 
   /* ---------- lies ---------- */
@@ -142,6 +148,16 @@
     const curveDeg = Math.abs(bow) < 0.05 ? 0 : Math.max(-10, Math.min(10, bow * 30));
     return { power, startDeg, curveDeg, overswing: power > 1 };
   }
+  /** One short line on what the swing did: "Straight · 98%", "Started 4° left, curved right · 102%".
+      Under 1.5° of start angle or curve is noise from the hand and reads as straight. */
+  function swingWords(sw) {
+    const side = d => d < 0 ? "left" : "right", st = Math.abs(sw.startDeg) >= 1.5 ? Math.round(Math.abs(sw.startDeg)) : 0, cu = Math.abs(sw.curveDeg) >= 1.5;
+    const pct = Math.round(sw.power * 100) + "%";
+    const parts = [];
+    if (st) parts.push("Started " + st + "° " + side(sw.startDeg));
+    if (cu) parts.push((parts.length ? "curved " : "Curved ") + side(sw.curveDeg));
+    return (parts.length ? parts.join(", ") : "Straight") + " · " + pct;
+  }
   /** Distance share and spread multiplier for a swing at this power. */
   function powerCurve(power) {
     if (power <= 1) return { dist: power, spread: 0.6 + 0.4 * power };
@@ -151,7 +167,8 @@
   /* ---------- a full or part swing ---------- */
   /** Hit a shot. lieAt(p) → {k, label}: what the ground is at p. Returns the flight and roll paths (ground
       track, [lon, lat]), where it landed and stopped, and any penalty:
-      water: +1, dropped 2 yds back from where it went in, along the line it came in on;
+      water: +1, dropped 2 yds back from where it went in, along the line it came in on (at the water's
+      edge if that spot is wet or off the course, and where the shot was played from if the edge is too);
       off the course: +1 and the ball goes back to `from` (stroke and distance). */
   function simulateShot({ from, aimBrg, club, swing, factor = { dist: 1, spread: 1 }, lieAt, gauss, pin = null, wind = null, clubName = "", rand = Math.random }) {
     const pc = powerCurve(swing.power), spread = pc.spread * (factor.spread || 1);
@@ -219,6 +236,8 @@
     const edge = dry, back = i > 0 ? bearingOf(edge, track[i - 1]) : bearingOf(edge, from);
     let drop = i > 0 ? dest(edge, back, 2 * YD) : from;
     if (lieAt(drop).k === "water" || lieAt(drop).k === "off") drop = edge;
+    // The edge can itself be water or off the course: then replay from where the shot was hit.
+    if (lieAt(drop).k === "water" || lieAt(drop).k === "off") drop = from;
     res.kind = "water"; res.penalty = 1; res.rest = drop; res.restLie = lieAt(drop);
     return finish(res, from);
   }
@@ -267,8 +286,10 @@
     const lineDeg = swing.startDeg * 0.35 + swing.curveDeg * 0.1 + 0.6 * gauss();
     return { ft, lineDeg };
   }
-  /** The pad's 100% for a putt this long: about 1.5× the distance, in steps of 5 ft. */
-  const puttScaleFt = distFt => Math.max(10, Math.min(90, Math.ceil(distFt * 1.5 / 5) * 5));
+  /** The pad's 100% for a putt this long: one of a few fixed scales, so the same thumb pull is the same pace on every putt
+      of that scale. The smallest scale the putt fits within 80% of (headroom to hit past the cup); the longest takes the rest. */
+  const PUTT_SCALES = [10, 30, 60, 90];
+  const puttScaleFt = distFt => PUTT_SCALES.find(s => distFt <= s * 0.8) || PUTT_SCALES[PUTT_SCALES.length - 1];
 
   /* ---------- scoring ---------- */
   /** Strokes on a sim hole: every swing, plus penalties. */
@@ -467,17 +488,32 @@
     let a = seed >>> 0;
     return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
+  /** The words by the ball where a shot stopped. o: {putt, kind ("ok"|"water"|"off"), holed, ace, gimme, pickedUp, pickup,
+      club, carry, total, lie, ftLeft, ran, wind, swing (a line from swingWords)}. Returns {text, pen}: pen is true when the result cost a stroke. */
+  function shotLabel(o) {
+    if (o.pickedUp) return { text: "Picked up at " + o.pickup, pen: false };
+    if (o.holed) return { text: o.ace ? "Hole in one!" : "In the hole!", pen: false };
+    if (o.gimme) return { text: "Inside 2 ft: that's good", pen: false };
+    if (o.kind === "water") return { text: "Water! +1 stroke, dropped where it went in", pen: true };
+    if (o.kind === "off") return { text: "Off the course! +1 stroke, play again from the same spot", pen: true };
+    if (o.putt) return { text: o.lie === "Green" ? o.ftLeft + " ft left" + (o.ran ? " · it kept running" : "") : "Off the green · " + o.lie, pen: false };
+    let t = o.club + " · " + o.carry + " carry · " + o.total + " · " + o.lie;
+    if (o.swing) return { text: t + "\n" + o.swing + (o.wind ? " · " + o.wind : ""), pen: false };   // the swing line second: two lines in all
+    if (o.wind) t += " · " + o.wind;
+    return { text: t, pen: false };
+  }
+
   function gaussFrom(rng) {
     return () => { let u = 0; while (u === 0) u = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng()); };
   }
 
   return {
     YD, FT, BAG_ORDER, DEFAULT_BAG, WEDGES, MIN_LEARN, MAX_POWER, CUP_R, GIMME_M, LIE_ROLL,
-    learnedBag, aimPoint, pickClub, simLie, nextShotFactor, swingFromGesture, powerCurve, simulateShot,
-    decelFor, puttSpeed, rollBall, puttFromSwing, puttScaleFt, holeStrokes,
+    learnedBag, aimPoint, pickClub, simLie, nextShotFactor, swingFromGesture, swingWords, powerCurve, simulateShot,
+    decelFor, puttSpeed, rollBall, puttFromSwing, puttScaleFt, PUTT_SCALES, holeStrokes,
     windEffect, windTotalMul, playsLike, windWords, caddyWindLine, holeWind, parseForecast, windForHole,
     compassName, compassShort, EXPOSURE, MIN_PER_HOLE,
     sideOfLine, aimSide, planLeaves, planText, strokesToHoleOut, teeCandidates, compareTeeClubs,
-    yardsBetween, bearingOf, dest, lineDistance, frame, mulberry32, gaussFrom, median,
+    shotLabel, yardsBetween, bearingOf, dest, lineDistance, frame, mulberry32, gaussFrom, median,
   };
 });
