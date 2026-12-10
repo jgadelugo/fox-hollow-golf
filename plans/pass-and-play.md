@@ -226,7 +226,21 @@ Order: unit 0, then A, B, D, E and C1 at the same time, then C2, then C3, then F
 ## Later (not this plan)
 
 - **Bingo Bango Bongo.** Cut from v1: scoring it fairly with picked-up and holed players is fiddly. The `seq` on every shot is already what it needs.
-- **Ghosts across phones.** Post each finished hole (its shots, with `pid` and `seq`) to the ntfy relay that the group scorecard uses. Friends at home would then see your balls on the same hole as faint ghosts, with a shared leaderboard.
+- **Play at your own pace, each on your own phone (the owner's idea, 2026-12-09; plan this next).** Friends play the same holes at different times, even days apart. When you play a hole someone in your group has already played, you see where their balls landed and what they scored. The recommended way to build it is a **challenge link**, with no server and no accounts:
+  - You play, then share a link through iMessage. The link carries the course, the route, the wind, the green speed, the rules (mulligans, gimme, caddy) and every shot.
+  - A friend opens it any time, plays the same holes in the same conditions, and sends it back or on to the group with their own shots added. A link has no 12-hour limit, unlike ntfy.
+  - **Ghosts, shot by shot:** on your Nth shot, show where each friend's ball was after their Nth shot, so the hole feels like a race. When you finish the hole, show their score and the stakes ("Dana made 4 here: par wins it").
+  - **The model mostly exists:** `sim-group.js` already keeps each player's shots in order with a `seq`. A friend who has already played is a player whose shots are filled in and can't be changed. You play your own ball straight through, with no farthest-first turns.
+  - **Size:** store only where each shot stopped (the start is the previous stop), as small offsets. 18 holes for 4 players should fit in a link of about 1–2 KB.
+  - **Privacy:** the link holds names and shots only.
+  - **Open questions:** what one friend sees if two people both answer the same link (merge by player id); whether to add an ntfy topic for groups who play the same evening.
+- **Mini games on top of it:**
+  - Lowest score wins.
+  - **Speed golf**: strokes plus minutes, not time alone, or whoever swipes fastest wins.
+  - Closest to the pin and longest drive contests.
+  - Beat your own ghost.
+  - The daily challenge (below), shared as a challenge link.
+- **Ghosts across phones (live).** Post each finished hole (its shots, with `pid` and `seq`) to the ntfy relay that the group scorecard uses. Friends at home would then see your balls on the same hole as faint ghosts, with a shared leaderboard.
 - **Live turns across phones.** The same shot records, sent one at a time, plus a room, a shared wind and green speed, and rejoining.
   - Watch ntfy's limit of 250 messages a day per network: friends on the same Wi-Fi share it.
   - Send where the ball landed and stopped, and draw the arc on each phone, rather than sending the whole flight.
