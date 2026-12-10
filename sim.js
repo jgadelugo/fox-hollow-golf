@@ -3,12 +3,20 @@
    on the course map; putts roll over the green's lidar slopes. Sim rounds are saved per course under
    golf.<id>.sim.v1 and never touch the real rounds, stats or group scorecard.
    Reads the inline script's globals (map, HOLES, lieAt, ...) and uses window.SimLogic for the numbers.
-   Exposes window.Sim = { active, onRender, onMapTap, open, close }. Plan: plans/night-before-sim.md */
+   Exposes window.Sim = { active, onRender, onMapTap, open, close }. Plan: plans/night-before-sim.md
+
+   Pass-and-play (plans/pass-and-play.md): a group round is a sim round with `players`, saved under its own key
+   (golf.<id>.simgroup.v1), so solo rounds never change shape. The helpers below (H, peek, bag, holeWind...) read
+   the current player's hole in a group round. Whose turn it is is never saved: SimGroup.nextToPlay works it out
+   from the shots. A group round plays in its own wind and green speed (rnd.opts): while one is open, `ws` and the
+   page's `stimp` are swapped for them, and swapped back on the way out, so the solo settings are never written. */
 (function () {
   "use strict";
   const SL = window.SimLogic;
   if (!SL) return;
+  const G = window.SimGroup, GU = window.SimGroupUI, SB = window.SimBanter, CH = window.SimCharacters;
   const KEY = "golf." + COURSE_ID + ".sim.v1";
+  const GKEY = "golf." + COURSE_ID + ".simgroup.v1";   // {rounds, cur, last}: group rounds, the one in play, the last line-up
   const WIND_KEY = "golf." + COURSE_ID + ".wind.v1";   // {mode, manual, expo, date, tee, forecasts}: also read by the play screen
   const PLAN_KEY = "golf." + COURSE_ID + ".plan.v1";   // {holes: {n: plan}}: read by the play screen's Tee mode
   const CMP_N = 500;                         // tee shots per club for "Which club?"
@@ -34,23 +42,40 @@
   let ws = null;                             // the wind: see loadWind()
   let cmp = null;                            // {key, res, todo}: the "Which club?" comparison on show
   let fromPlan = false;                      // the tee club and target came from your saved plan
-  let root, topEl, windEl, infoEl, bagEl, padEl, meterEl, padTxt, cardEl;
+  let root, topEl, windEl, infoEl, bagEl, padEl, meterEl, padTxt, cardEl, bannerEl;
   let simMarkers = [], golferM = null, ballM = null, aimM = null, aimLbl = null;
   let g = null;                              // the swing in progress
+  let pose = null;                           // "cheer" | "sulk" | null: the golfer after a big moment
+
+  /* ---------- group round state ---------- */
+  let gst = null;                            // the group store: {rounds, cur, last}
+  let group = false;                         // rnd is a group round
+  let turn = null;                           // the pid holding the phone (during the hand-off: who just hit)
+  let handoff = null;                        // {from, next, line, pose}: the banner in place of the swing pad
+  let draft = null;                          // the players card while you set a round up
+  let cardBack = null;                       // the card to go back to from the wind card
+  let soloWs = null, soloStimp = null;       // the solo wind and green speed, kept while a group round is open
+  let doneTimer = null;
 
   /* ---------- state ---------- */
   function load() {
     const s = lsGet(KEY, null);
     return s && Array.isArray(s.rounds) ? s : { rounds: [], cur: null };
   }
-  function save() { lsSet(KEY, st); }
+  function loadG() {
+    const s = lsGet(GKEY, null);
+    return s && Array.isArray(s.rounds) ? s : { rounds: [], cur: null, last: null };
+  }
+  function save() { if (group) lsSet(GKEY, gst); else lsSet(KEY, st); }
   function newRound() {
     const r = { id: uid(), date: today(), holes: {}, hole: 1 };
-    st.rounds.unshift(r); st.rounds = st.rounds.slice(0, 20); st.cur = r.id; save();
+    st.rounds.unshift(r); st.rounds = st.rounds.slice(0, 20); st.cur = r.id; lsSet(KEY, st);
     return r;
   }
-  const H = (k = n) => rnd.holes[k] || (rnd.holes[k] = { shots: [], done: false });
-  const peek = k => rnd.holes[k] || null;
+  const P = pid => rnd.players.find(p => p.id === pid) || rnd.players[0];
+  const who = () => turn || rnd.players[0].id;
+  const H = (k = n) => group ? G.holeOf(rnd, who(), k, true) : rnd.holes[k] || (rnd.holes[k] = { shots: [], done: false });
+  const peek = k => group ? G.holeOf(rnd, who(), k, false) : rnd.holes[k] || null;
   const pin = () => pinOf(n);
   const tee = () => HOLES[n].line[0];
   const ballPos = () => { const s = H().shots; return s.length ? s[s.length - 1].to : tee(); };
@@ -72,6 +97,7 @@
       expo: s.expo > 0 ? s.expo : SL.EXPOSURE, date: s.date && s.date >= today() ? s.date : today(), tee: s.tee || "08:00", forecasts: s.forecasts || {}, fetchedAt: s.fetchedAt || null };
   }
   function saveWind() {
+    if (group) return;                       // a group round's wind lives in the round, never in the solo key
     // Forecasts for days gone by are no use: keep today and later.
     Object.keys(ws.forecasts).forEach(d => { if (d < today()) delete ws.forecasts[d]; });
     lsSet(WIND_KEY, ws);
@@ -133,7 +159,7 @@
 
   /* ---------- which club off the tee? ---------- */
   const cmpKey = () => [n, bagMode, JSON.stringify(holeWind()), aimSet && aim ? aim.map(v => v.toFixed(6)).join(",") : "line"].join("|");
-  const canCompare = () => !H().done && !H().shots.length && HOLES[n].par >= 4 && !busy;
+  const canCompare = () => !group && !H().done && !H().shots.length && HOLES[n].par >= 4 && !busy;
   function compare() {
     const b = ballPos(), p = pin(), bg = bag(), key = cmpKey();
     const clubs = SL.teeCandidates(bg, club).map(c => ({
@@ -185,6 +211,10 @@
   }
   function bag() {
     if (!bagCache) bagCache = { learned: SL.learnedBag(shotsLogged()), def: SL.learnedBag([]) };
+    if (group) {                              // each player's own bag: My bag, Default, Long or Short hitter
+      const k = "k-" + P(who()).bag;
+      return bagCache[k] || (bagCache[k] = G.bagFor(P(who()).bag, bagCache.learned, bagCache.def));
+    }
     return bagMode === "learned" ? bagCache.learned : bagCache.def;
   }
   const learnedCount = () => { bag(); return SL.BAG_ORDER.filter(c => bagCache.learned[c].learned).length; };
@@ -197,7 +227,7 @@
     read = null; aimSet = false; aim = null;
     if (H().done) { club = null; aim = null; return; }
     if (onGreen()) { club = "Putter"; aim = pin(); return; }
-    const onTee = curLie().k === "tee", pl = onTee ? planFor(n) : null;
+    const onTee = curLie().k === "tee", pl = onTee && !group ? planFor(n) : null;   // your plan is yours: not a guest's
     fromPlan = false;
     if (pl && bag()[pl.club] && pl.aim) { club = pl.club; aim = pl.aim; aimSet = true; fromPlan = true; return; }   // rehearse your plan
     // Pick on what the club goes from this lie, so the rough or sand doesn't leave you short.
@@ -217,7 +247,8 @@
     if (map.getSource("sim")) return;
     map.addSource("sim", { type: "geojson", data: emptyFC() });
     map.addLayer({ id: "sim-past", type: "line", source: "sim", filter: ["==", ["get", "k"], "past"], layout: { "line-cap": "round" },
-      paint: { "line-color": "#ffffff", "line-width": 2, "line-opacity": 0.55 } });
+      // A group round colours each player's lines (c) and fades the others' (o); a solo round has neither.
+      paint: { "line-color": ["coalesce", ["get", "c"], "#ffffff"], "line-width": 2, "line-opacity": ["coalesce", ["get", "o"], 0.55] } });
     map.addLayer({ id: "sim-read", type: "line", source: "sim", filter: ["==", ["get", "k"], "read"], layout: { "line-cap": "round", "line-join": "round" },
       paint: { "line-color": "#ffffff", "line-width": 2, "line-opacity": 0.8, "line-dasharray": [1, 1.5] } });
     map.addLayer({ id: "sim-aim", type: "line", source: "sim", filter: ["==", ["get", "k"], "aim"],
@@ -229,14 +260,21 @@
     map.addLayer({ id: "sim-roll", type: "line", source: "sim", filter: ["==", ["get", "k"], "roll"],
       layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": 2.5 } });
   }
-  const line = (k, coordinates) => ({ type: "Feature", properties: { k }, geometry: { type: "LineString", coordinates } });
+  const line = (k, coordinates, props) => ({ type: "Feature", properties: { k, ...props }, geometry: { type: "LineString", coordinates } });
   function drawLines() {
     const src = map.getSource("sim"); if (!src) return;
     const fc = emptyFC();
     if (on) {
-      H().shots.forEach(s => { if (s.from && s.to && !s.gimme) fc.features.push(line("past", [s.from, s.to])); });
+      if (group) {
+        // Yours in full and bright; each other player's last shot only, faint. Four players' full lines would tangle.
+        rnd.players.forEach(p => {
+          const h = G.holeOf(rnd, p.id, n, false), shots = h ? h.shots.filter(s => s.from && s.to && !s.gimme) : [];
+          const mine = p.id === who(), list = mine ? shots : shots.slice(-1);
+          list.forEach(s => fc.features.push(line("past", [s.from, s.to], { c: p.color, o: mine ? 0.9 : 0.45 })));
+        });
+      } else H().shots.forEach(s => { if (s.from && s.to && !s.gimme) fc.features.push(line("past", [s.from, s.to])); });
       if (read && read.c && read.c.path) fc.features.push(line("read", read.c.path));
-      if (aim && !busy && !H().done) fc.features.push(line("aim", [ballPos(), aim]));
+      if (aim && !busy && !H().done && !handoff) fc.features.push(line("aim", [ballPos(), aim]));
       if (trace) {
         const f = trace.flight.slice(0, Math.max(2, trace.upto + 1));
         fc.features.push(line("flight", f));
@@ -259,17 +297,32 @@
     <g class="sg-club"><path d="M15 17 L21 27" stroke="#e9b98a" stroke-width="3.2" stroke-linecap="round"/>
       <path d="M21 27 L27.5 40" stroke="#e8e8e8" stroke-width="1.6" stroke-linecap="round"/><path d="M27 40.4 h4" stroke="#9aa" stroke-width="3" stroke-linecap="round"/></g>
   </svg>`;
+  /* ---------- characters (characters.js) ---------- */
+  const SOLO_COLOR = "#e8402f";               // today's red shirt
+  const charMap = () => (CH ? lsGet(CH.STORE_KEY, {}) || {} : {});
+  const soloChar = () => (rnd && rnd.char) || (CH ? CH.choiceFor(charMap(), "me") : "classic");
+  function golferSvg(id, color) { return CH ? CH.svg(id, color) : GOLFER; }
+  function curGolfer() { return group ? golferSvg(P(who()).char, P(who()).color) : golferSvg(soloChar(), SOLO_COLOR); }
+  /** Remember a pick by name ("dana" -> "hen"), so Same again and next week bring it back. */
+  function hideToast() { const t = document.getElementById("toast"); if (t) t.classList.remove("show", "act"); }
+  function rememberChar(name, id) {
+    if (!CH) return;
+    const m = charMap(), k = String(name || "").trim().toLowerCase();
+    if (!k) return;
+    m[k] = id; lsSet(CH.STORE_KEY, m);
+  }
   function drawMarkers() {
     clearSimMarkers();
     if (!on) return;
     mk(hitArea(el("mk-pin"), " pin"), pin(), { anchor: "bottom" });
+    if (group) drawGroupMarkers();
     const b = ballPos(), done = H().done;
     if (!done || !H().shots.some(s => s.holed || s.gimme)) {
       ballM = mk(el("sim-ball"), b);
     }
-    const gEl = el("sim-golfer addr"); gEl.innerHTML = GOLFER;
+    const gEl = el("sim-golfer " + (pose || "addr")); gEl.innerHTML = curGolfer();
     golferM = mk(gEl, b, { anchor: "bottom", offset: [-16, 6] });
-    if (aim && !done) {
+    if (aim && !done && !handoff) {
       const a = el("sim-aim"); a.title = "Your target: drag it, or tap the map";
       aimM = mk(a, aim, { drag: true });
       aimM.on("drag", () => { aim = aimM.getLngLat().toArray(); aimSet = true; read = null; drawLines(); placeAimLabel(); });
@@ -279,6 +332,35 @@
       simMarkers.push(aimLbl);
       placeAimLabel();
     }
+  }
+  /** The other players' balls (a dot in their colour with an initial), and on a par 3 the tee shot to beat. */
+  function drawGroupMarkers() {
+    rnd.players.forEach(p => {
+      if (p.id === who()) return;
+      const h = G.holeOf(rnd, p.id, n, false);
+      if (!h || !h.shots.length || h.done) return;     // still on the tee, or in the hole
+      const d = el("sim-pball"); d.style.setProperty("--c", p.color);
+      d.textContent = Array.from(p.name.trim() || "?")[0].toUpperCase();
+      d.title = p.name;
+      mk(d, G.ballOf(rnd, p.id, n));
+    });
+    const best = ctpLeader(n);
+    if (best) {
+      const f = el("mk-label sim-ctp"); f.textContent = `${best.name} ${best.ft} ft`; f.style.setProperty("--c", best.color);
+      simMarkers.push(new maplibregl.Marker({ element: f, anchor: "top", offset: [0, 8] }).setLngLat(best.at).addTo(map));
+    }
+  }
+  /** On a par 3: the first shot on the green nearest the pin so far, {pid, name, color, ft, at}, or null. */
+  function ctpLeader(k) {
+    if (!group || HOLES[k].par !== 3) return null;
+    let best = null;
+    rnd.players.forEach(p => {
+      const h = G.holeOf(rnd, p.id, k, false), s = h && h.shots[0];
+      if (!s || s.k !== "green" || s.own === false) return;
+      const ft = Math.round(yards(s.to, pinOf(k)) * 3);
+      if (!best || ft < best.ft) best = { pid: p.id, name: p.name, color: p.color, ft, at: s.to };
+    });
+    return best;
   }
   function placeAimLabel() {
     if (!aimLbl || !aim) return;
@@ -307,9 +389,11 @@
   function camera(animate = true) {
     const h = HOLES[n], b = ballPos(), p = pin(), gp = greenPoly(n);
     const holeBrg = bearing(h.line[0], h.line[h.line.length - 1]);
+    if (group && handoff && handoff.from) { cameraAll(animate, holeBrg); return; }
     if (onGreen() || H().done && meters(b, p) < 40) {
       const pts = gp ? coordsOf(gp.f.geometry) : [p];
-      fit([...pts, b, p], p, meters(b, p) > 3 ? bearing(b, p) : holeBrg, 21, animate);
+      // A group round keeps one bearing on the green: turning to each putter's line would spin the map between them.
+      fit([...pts, b, p], p, !group && meters(b, p) > 3 ? bearing(b, p) : holeBrg, 21, animate);
       return;
     }
     const isTee = curLie().k === "tee";
@@ -319,6 +403,14 @@
     if (gp) pts.push(...coordsOf(gp.f.geometry));
     if (isTee) pts.push(...h.line);
     fit(pts, p, brg, 19, animate);
+  }
+  /** After a shot in a group round: every ball still in play and the pin, so everyone sees where they all are. */
+  function cameraAll(animate, holeBrg) {
+    const p = pin(), pts = [p, ballPos()];
+    rnd.players.forEach(pl => { const h = G.holeOf(rnd, pl.id, n, false); if (h && h.shots.length && !h.done) pts.push(G.ballOf(rnd, pl.id, n)); });
+    const far = pts.reduce((a, q) => Math.max(a, meters(q, p)), 0);
+    if (far < 40) { const gp = greenPoly(n); if (gp) pts.push(...coordsOf(gp.f.geometry)); }
+    fit(pts, p, holeBrg, far < 40 ? 21 : 19, animate);
   }
   function greenLines() {
     const src = map.getSource("green-lines"); if (!src) return;
@@ -340,13 +432,15 @@
           <div class="sim-meter"><i></i><b style="left:${50 / SL.MAX_POWER}%"></b><b style="left:${75 / SL.MAX_POWER}%"></b><b class="full" style="left:${100 / SL.MAX_POWER}%"></b></div>
           <div class="sim-padtxt"></div>
         </div>
+        <div class="sim-banner" id="simBanner" hidden></div>
       </div>
       <div class="sim-card" id="simCard" hidden></div>`;
     document.querySelector(".mapwrap").appendChild(root);
     topEl = root.querySelector("#simTop"); windEl = root.querySelector("#simWind"); infoEl = root.querySelector("#simInfo"); bagEl = root.querySelector("#simBag");
     padEl = root.querySelector("#simPad"); meterEl = padEl.querySelector(".sim-meter i"); padTxt = padEl.querySelector(".sim-padtxt");
-    cardEl = root.querySelector("#simCard");
+    cardEl = root.querySelector("#simCard"); bannerEl = root.querySelector("#simBanner");
     root.addEventListener("click", onClick);
+    cardEl.addEventListener("input", onGpInput); cardEl.addEventListener("change", onGpInput);
     padEl.addEventListener("pointerdown", padDown);
     padEl.addEventListener("pointermove", padMove);
     padEl.addEventListener("pointerup", padUp);
@@ -362,8 +456,12 @@
   }
   function paint() {
     if (!on) return;
-    const h = HOLES[n], d = H(), sc = scoreSoFar();
-    topEl.innerHTML = `
+    const h = HOLES[n], d = H(), sc = group ? null : scoreSoFar();
+    if (group) {
+      const res = results(), pl = P(who());
+      topEl.innerHTML = GU.topBar({ name: pl.name, color: pl.color, line2: `Hole ${n} · Par ${h.par} · ${d.done ? "finished" : "shot " + (SL.holeStrokes(d) + 1)}`,
+        standing: res.standing[pl.id] || "", standingSub: res.thru ? `thru ${res.thru} of ${rnd.route.length}` : `${rnd.route.length} holes` });
+    } else topEl.innerHTML = `
       <button data-a="exit" class="sim-x" aria-label="Leave the practice round">✕</button>
       <button data-a="prev" aria-label="Previous hole">‹</button>
       <div class="sim-hole"><b>Hole ${n} · Par ${h.par}</b><span>${h.yards} yds · ${d.done ? "finished" : "shot " + (SL.holeStrokes(d) + 1)}</span></div>
@@ -375,7 +473,7 @@
     let info;
     if (d.done) {
       const s = SL.holeStrokes(d);
-      info = `<span class="sim-msg">${d.pickedUp ? "Picked up at " + s : s + " · " + esc(scoreName(s, h.par))}</span><button data-a="replay" class="sim-sm">Replay hole</button>`;
+      info = `<span class="sim-msg">${d.pickedUp ? "Picked up at " + s : s + " · " + esc(scoreName(s, h.par))}</span>${group ? "" : `<button data-a="replay" class="sim-sm">Replay hole</button>`}`;
     } else if (onGreen()) {
       const ft = Math.round(meters(ballPos(), pin()) / SL.FT), gr = GREEN_GRID(n);
       info = `<span class="lie lie-green">Green</span><span class="sim-msg"><b>${ft} ft</b> putt${gr ? "" : " · no slope data, plays flat"}</span>`;
@@ -386,32 +484,46 @@
       info = `<span class="lie lie-${esc(k)}">${esc(lie.label)}</span><span class="sim-msg"><b>${toPinYds()}</b> to pin${f && f.note ? " · " + esc(f.note) : ""}${pl}</span>`;
       if (canCompare()) info += `<button data-a="which" class="sim-sm" title="Play the tee shot ${CMP_N} times with 2–3 clubs">Which club?</button>`;
     }
-    if (d.shots.length && !busy) info += `<button data-a="mull" class="sim-sm" title="Take the last shot back">↶ Mulligan</button>`;
-    if (d.shots.length === 1 && !d.done && !busy && teeShot()) info += planBtn();
-    const wl = windLine();
+    // A group round's Mulligan is on the hand-off banner, for the player who just hit; plans stay out of it.
+    if (!group && d.shots.length && !busy) info += `<button data-a="mull" class="sim-sm" title="Take the last shot back">↶ Mulligan</button>`;
+    if (!group && d.shots.length === 1 && !d.done && !busy && teeShot()) info += planBtn();
+    const wl = handoff ? "" : windLine();      // nobody is aiming during the hand-off
     if (wl) {
       const dr = SL.windEffect({ ...holeWind(), gust: null, brg: shotBrg(), club, carry: clubYds(club) * bag()[club].cf }).drift;
       info += `<span class="sim-wl"><span>${esc(wl)}</span>${Math.abs(dr) >= 3 && !d.done ? (windAimed() ? `<button class="sim-sm sim-saved" disabled>✓ wind aim</button>` : `<button data-a="windaim" class="sim-sm" title="Move the target to allow for the wind">Wind aim</button>`) : ""}</span>`;
     }
     info += cmpHTML();
+    if (group && G.holeDone(rnd, n)) {          // everyone is in: the way on, if the hole card was closed
+      const at = rnd.route.indexOf(n), last = at >= rnd.route.length - 1;
+      info += `<button data-a="${last ? "gp-round" : "gp-next"}" class="sim-sm primary">${last ? "Final card ›" : `Next: Hole ${rnd.route[at + 1]} ›`}</button>`;
+    }
     infoEl.innerHTML = info;
     // The bag, or the putter and green speed on the green.
     if (d.done) bagEl.innerHTML = "";
     else if (onGreen()) {
       const sp = (STIMPS.find(s => s[0] === stimp) || STIMPS[1]);
+      const canRead = !group || rnd.opts.caddy;
+      // In a group round the green speed is the round's, set on the players card: shown, not changed here.
       bagEl.innerHTML = `<button class="sim-club on" disabled><b>Putter</b></button>
-        <button data-a="speed" class="sim-club"><b>${sp[1]}</b><span>green ${sp[0]}</span></button>
-        ${GREEN_GRID(n) && meters(ballPos(), pin()) / SL.FT <= 60 ? `<button data-a="read" class="sim-club"><b>Caddy read</b><span>aim &amp; pace</span></button>` : ""}`;
+        <button data-a="speed" class="sim-club"${group ? " disabled" : ""}><b>${sp[1]}</b><span>green ${sp[0]}</span></button>
+        ${canRead && GREEN_GRID(n) && meters(ballPos(), pin()) / SL.FT <= 60 ? `<button data-a="read" class="sim-club"><b>Caddy read</b><span>aim &amp; pace</span></button>` : ""}`;
     } else {
-      const b = bag(), nl = learnedCount();
-      bagEl.innerHTML = `<button data-a="bag" class="sim-club sim-bagmode" title="Club distances: from your logged rounds, or a default bag">
-          <b>${bagMode === "learned" ? "My bag" : "Default"}</b><span>${bagMode === "learned" ? nl + " learned" : "bag"}</span></button>` +
-        SL.BAG_ORDER.map(c => `<button data-c="${c}" class="sim-club${c === club ? " on" : ""}${bagMode === "learned" && b[c].learned ? " learned" : ""}">
+      const b = bag(), nl = learnedCount(), kind = group ? P(who()).bag : bagMode;
+      const BAGS = { learned: "My bag", default: "Default", long: "Long", short: "Short" };
+      bagEl.innerHTML = (group
+        ? `<button class="sim-club sim-bagmode" disabled title="${esc(P(who()).name)}'s bag, set on the players card"><b>${BAGS[kind]}</b><span>${kind === "learned" ? nl + " learned" : "bag"}</span></button>`
+        : `<button data-a="bag" class="sim-club sim-bagmode" title="Club distances: from your logged rounds, or a default bag">
+          <b>${bagMode === "learned" ? "My bag" : "Default"}</b><span>${bagMode === "learned" ? nl + " learned" : "bag"}</span></button>`) +
+        SL.BAG_ORDER.map(c => `<button data-c="${c}" class="sim-club${c === club ? " on" : ""}${kind === "learned" && b[c].learned ? " learned" : ""}">
           <b>${c === "Driver" ? "Dr" : c}</b><span>${clubYds(c)}</span></button>`).join("");
       const sel = bagEl.querySelector(".on");
       if (sel) sel.scrollIntoView({ block: "nearest", inline: "center" });
     }
     paintWind();
+    // The hand-off banner takes the swing pad's place at the same height, so the map doesn't move between turns.
+    padEl.hidden = !!handoff; bannerEl.hidden = !handoff;
+    bagEl.style.visibility = handoff ? "hidden" : "";
+    if (handoff) bannerEl.innerHTML = GU.handoffBanner(bannerVM(), CH ? CH.svg : null);
     padEl.classList.toggle("off", !!d.done || busy);
     if (!g) padIdle();
     layout();
@@ -444,6 +556,21 @@
     if (!card) { cardEl.hidden = true; return; }
     cardEl.hidden = false;
     if (card === "wind") { if (force || !cardEl.querySelector("[data-windform]")) cardEl.innerHTML = windCard(); return; }   // keep what you are typing
+    if (card === "players") {
+      if (force || !cardEl.querySelector(".sg-players")) {
+        cardEl.innerHTML = GU.playersCard(playersVM(), CH ? CH.svg : null, CH ? CH.list : []);
+        const pk = cardEl.querySelector('.sg-picker .pk[aria-pressed="true"]');   // the open picker shows the pick
+        if (pk) pk.parentElement.scrollLeft = pk.offsetLeft - 90;
+      }
+      return;
+    }
+    if (card === "ghole" || card === "ground") {
+      hideToast();                             // the last shot's toast would sit over the card's title
+      if (card === "ghole") cardEl.innerHTML = GU.holeCard(holeVM());
+      // The way back to solo practice goes inside the round card, at its foot.
+      else cardEl.innerHTML = GU.roundCard(roundVM()).replace(/<\/div>\s*$/, `<div class="sim-row"><button data-a="gp-end">Back to solo practice</button></div></div>`);
+      return;
+    }
     if (card === "hole") {
       const d = H(), s = SL.holeStrokes(d), putts = d.shots.filter(x => x.club === "Putter").length, pen = d.shots.reduce((a, x) => a + (x.pen || 0), 0);
       cardEl.innerHTML = `<div class="sim-cardin">
@@ -473,6 +600,7 @@
         <p class="sim-name">${sc.k ? fmtDiff(sc.s - sc.p) + " thru " + sc.k : "No holes finished yet"}</p>
         ${half(1, NH > 9 ? "Out" : "Tot")}${NH > 9 ? half(10, "In") : ""}
         <p class="sim-k">Plan: the tee club you saved for each hole (${np} of ${NH}), shown on the play screen's Tee mode. Tap a hole to play it. Practice rounds stay out of your real rounds and stats.</p>
+        ${G && GU ? `<button data-a="gp-setup" class="sim-friends">👥 Play with friends</button>` : ""}
         <div class="sim-row"><button data-a="newround">New practice round</button><button data-a="close" class="primary">Back to hole ${n}</button></div></div>`;
     }
   }
@@ -602,7 +730,8 @@
 
   /* ---------- the swing pad ---------- */
   function padDown(e) {
-    if (busy || H().done || card) return;
+    if (busy || H().done || card || handoff) return;
+    pose = null;
     try { padEl.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety: the drag still works inside the pad */ }
     g = { x0: e.clientX, y0: e.clientY, low: { x: e.clientX, y: e.clientY }, phase: "back", pts: [], scaleFt: onGreen() ? SL.puttScaleFt(meters(ballPos(), pin()) / SL.FT) : 0 };
     if (golferM) golferM.getElement().className = "sim-golfer addr";
@@ -650,16 +779,20 @@
     if (lie0.k === "tee") { shot.aim = aim; shot.total = Math.round(spec.total * windMul(club)); if (w) shot.wind = { mph: Math.round(w.mph), from: w.from, gust: w.gust ? Math.round(w.gust) : null, src: w.src }; }
     if (r.holed) shot.holed = true;
     play({ flight: r.flight, roll: r.roll, land: r.land }, () => {
-      const d = H(); d.shots.push(shot);
+      const d = H(); pushShot(d, shot);
       let msg = `${club === "Driver" ? "Driver" : club} · ${r.carryYds} carry`;
       if (r.kind === "water") msg = `Water! +1 stroke, dropped where it went in`;
       else if (r.kind === "off") msg = `Off the course! +1 stroke, play again from the same spot`;
       else if (r.holed) msg = SL.holeStrokes(d) === 1 ? "Hole in one!" : "In the hole!";
       else msg += ` · ${r.totalYds} yds · ${rl.label}`;
       if (r.wind && r.wind.mph > 0 && !r.holed && r.kind === "ok") msg += ` · ${SL.windWords(r.wind).toLowerCase()}`;
-      after(msg, r.holed);
+      after(msg, r.holed, { shot, lie0 });
     });
   }
+  /** Save a shot; in a group round it gets its place in the order of play on this hole. */
+  function pushShot(d, shot) { if (group) shot.seq = G.nextSeq(rnd, n); d.shots.push(shot); }
+  /** Putts this close are given: 2 ft solo, the round's setting (3 ft) with friends. */
+  const gimmeM = () => group ? (rnd.opts.gimmeFt || 2) * SL.FT : SL.GIMME_M;
   function hitPutt(sw, scaleFt) {
     const b = ballPos(), p = pin(), gr = GREEN_GRID(n), decel = SL.decelFor(stimp);
     const pt = SL.puttFromSwing(sw, scaleFt, gauss);
@@ -671,20 +804,27 @@
     const shot = { club: "Putter", from: b, to: rest, k: rl.k, lie: rl.label, own: rl.own, pen: 0, ft: Math.round(pt.ft) };
     if (r.holed) shot.holed = true;
     play({ flight: path, roll: [], land: rest, putt: true }, () => {
-      const d = H(); d.shots.push(shot);
-      const left = meters(rest, p);
-      if (r.holed) { after("In the hole!", true); return; }
-      if (left <= SL.GIMME_M) { d.shots.push({ club: "Putter", from: rest, to: p, k: "green", lie: "Green", own: true, pen: 0, gimme: true }); after(`Inside 2 ft: that's good`, true); return; }
-      after(rl.k === "green" ? `${Math.round(left / SL.FT)} ft left${r.ran ? " · it kept running" : ""}` : `Off the green · ${rl.label}`);
+      const d = H(); pushShot(d, shot);
+      const left = meters(rest, p), info = { shot, lie0: { k: "green" }, left };
+      if (r.holed) { after("In the hole!", true, info); return; }
+      if (left <= gimmeM()) {
+        pushShot(d, { club: "Putter", from: rest, to: p, k: "green", lie: "Green", own: true, pen: 0, gimme: true });
+        after(`Inside ${Math.round(gimmeM() / SL.FT)} ft: that's good`, true, { ...info, gimme: true }); return;
+      }
+      after(rl.k === "green" ? `${Math.round(left / SL.FT)} ft left${r.ran ? " · it kept running" : ""}` : `Off the green · ${rl.label}`, false, info);
     });
   }
-  function after(msg, holed) {
-    const d = H();
+  function after(msg, holed, info) {
+    const d = H(), pickup = group ? G.pickupAt(HOLES[n].par) : PICKUP;
     if (holed) d.done = true;
-    else if (SL.holeStrokes(d) >= PICKUP) { d.done = true; d.pickedUp = true; msg = `Picked up at ${PICKUP}`; }
+    else if (SL.holeStrokes(d) >= pickup) { d.done = true; d.pickedUp = true; msg = `Picked up at ${pickup}`; }
     save();
-    toast(msg);
     trace = null; busy = false;
+    if (group) { groupAfter(msg, info || {}); return; }
+    // The character celebrates a birdie or better holed, and sulks in the water.
+    const sh = info && info.shot;
+    pose = d.done && !d.pickedUp && SL.holeStrokes(d) < HOLES[n].par ? "cheer" : sh && sh.kind === "water" ? "sulk" : null;
+    toast(msg);
     setup();
     if (d.done) card = "hole";
     paint(); camera(true);
@@ -734,30 +874,355 @@
     setTimeout(() => requestAnimationFrame(step), 160);
   }
 
+  /* ---------- pass-and-play ---------- */
+  const GAME = { stroke: "Stroke play", skins: "Skins", match: "Match play" };
+  const BAGS = { learned: "My bag", default: "Default", long: "Long hitter", short: "Short hitter" };
+  const safe = (f, dflt) => { try { return f(); } catch (e) { console.error(e); return dflt; } };
+  function PARS() { const o = {}; for (let k = 1; k <= NH; k++) o[k] = HOLES[k].par; return o; }
+  function gctx() { const pins = {}; rnd.route.forEach(k => { pins[k] = pinOf(k); }); return { pars: PARS(), pins, dist: yards }; }
+  const results = () => G.roundResults(rnd, gctx());
+  const charOf = id => (CH ? CH.get(id) : { id: "classic", name: "Classic", cheer: "", sulk: "" });
+  const ballOrTee = (pid, k = n) => G.ballOf(rnd, pid, k) || HOLES[k].line[0];
+  function onGreenOf(pid, k = n) { const h = G.holeOf(rnd, pid, k, false), s = h && h.shots[h.shots.length - 1]; return !!s && s.k === "green" && s.own !== false; }
+  const isTeePt = p => { const t = tee(); return !!p && p[0] === t[0] && p[1] === t[1]; };
+
+  /** The solo wind, frozen for a group round: everyone plays the same conditions, and the solo settings stay put. */
+  function windSnapshot() {
+    const w = JSON.parse(JSON.stringify(ws)), fc = w.forecasts[w.date];
+    w.forecasts = fc ? { [w.date]: fc } : {};
+    return w;
+  }
+  function groupWind(r) {
+    return r.opts.wind ? JSON.parse(JSON.stringify(r.opts.wind))
+      : { mode: "off", manual: { mph: 0, from: 270, gust: null }, expo: SL.EXPOSURE, date: today(), tee: "08:00", forecasts: {}, fetchedAt: null };
+  }
+  /** Put a round on screen, solo or group. A group round swaps its own wind and green speed in, and back out. */
+  function enterRound(r) {
+    const was = group;
+    rnd = r; group = !!(r && r.players);
+    if (group && !was) { soloWs = ws; soloStimp = stimp; }
+    if (!group && was) { ws = soloWs; stimp = soloStimp; }
+    handoff = null; pose = null; bagCache = null; cmp = null; read = null;
+    clearTimeout(doneTimer);
+    if (!group) { turn = null; return; }
+    ws = groupWind(r); stimp = r.opts.stimp || 8;
+    n = r.route[r.at];
+    const nx = G.nextToPlay(rnd, n, pin(), yards), last = G.lastShot(rnd, n);
+    turn = nx || (last && last.pid) || r.players[0].id;
+    if (nx) handoff = { from: null, next: nx };   // coming back to a round: hand the phone to whoever is up
+  }
+  function soloRound() {
+    const r = st.rounds.find(x => x.id === st.cur);
+    const finished = x => COURSE.holes.every(h => x.holes[h.number] && x.holes[h.number].done);
+    return r && !finished(r) ? r : newRound();
+  }
+  const groupOver = r => r.route.every(k => G.holeDone(r, k));
+
+  /** After a shot in a group round: the shout, then the next player (or the hole card when everyone is in). */
+  function groupAfter(msg, info) {
+    const hitter = who(), line = shotLineFor(hitter, info, msg);
+    pose = line.pose || null;
+    const next = G.nextToPlay(rnd, n, pin(), yards);
+    clearTimeout(doneTimer);
+    if (!next) {
+      handoff = null; toast(line.text); setup(); paint(); camera(true);
+      // A moment to see the last ball drop, then the hole card.
+      doneTimer = setTimeout(() => { if (on && group && !card && G.holeDone(rnd, n)) { card = "ghole"; renderCard(); } }, 1400);
+      return;
+    }
+    if (next === hitter) { handoff = null; toast(line.text); setup(); paint(); camera(true); return; }   // a putt-out, or a re-tee
+    handoff = { from: hitter, next, line, pose };
+    setup(); paint(); camera(true);
+  }
+  /** The banter line for the shot just hit (sim-banter.js), with what it needs to know about the others' balls. */
+  function shotLineFor(pid, info, msg) {
+    const pl = P(pid), sh = info.shot || {}, h = G.holeOf(rnd, pid, n, false), par = HOLES[n].par;
+    const strokes = SL.holeStrokes(h), isTee = !!(info.lie0 && info.lie0.k === "tee");
+    const live = rnd.players.filter(p => { const q = G.holeOf(rnd, p.id, n, false); return q && q.shots.length && !q.done; });
+    const dpin = p => yards(G.ballOf(rnd, p.id, n), pin());
+    let rankClosest = null;
+    if (!h.done && live.some(p => p.id === pid)) { const mine = dpin(pl); rankClosest = 1 + live.filter(p => p.id !== pid && dpin(p) < mine).length; }
+    // Drives: shots from the tee that stayed on the course and dry, on par 4s and 5s.
+    const drives = k => rnd.players.flatMap(p => { const q = G.holeOf(rnd, p.id, k, false); return q ? q.shots.filter(s => s.kind === "ok" && s.club !== "Putter" && s.from && HOLES[k].line[0][0] === s.from[0] && HOLES[k].line[0][1] === s.from[1]) : []; });
+    let rankLongest = null, ofDrives = null, longestDriveSoFar = null;
+    if (isTee && par >= 4 && sh.kind === "ok") {
+      const here = drives(n);
+      rankLongest = 1 + here.filter(s => s !== sh && s.yds > sh.yds).length; ofDrives = here.length;
+      // The yards to beat: the longest drive of the round before this one (sim-banter shouts when it's matched or beaten).
+      const all = rnd.route.filter(k => HOLES[k].par >= 4).flatMap(drives).filter(s => s !== sh);
+      longestDriveSoFar = all.length ? Math.max(...all.map(s => s.yds || 0)) : null;
+    }
+    const toPin = yards(sh.to || ballOrTee(pid), pin()), putter = sh.club === "Putter";
+    const ctx = { name: pl.name, charName: charOf(pl.char).name, club: sh.club, yds: sh.yds, lie: sh.lie, kind: sh.kind || "ok",
+      holed: !!sh.holed, chipIn: !!sh.holed && !putter && !isTee, gimme: !!info.gimme, isTee, strokes, par,
+      toPinYds: Math.round(toPin), toPinFt: Math.round(toPin * 3 * 10) / 10, onGreen: sh.k === "green" && sh.own !== false,
+      rankClosest, ofBalls: live.length, rankLongest, ofDrives, longestDriveSoFar, pickedUp: !!h.pickedUp,
+      ft: putter && sh.from ? Math.round(yards(sh.from, pin()) * 3) : undefined,          // how long the putt was
+      putts: putter ? h.shots.filter(s => s.club === "Putter" && !s.gimme).length : undefined };
+    const out = safe(() => SB.shotLine(ctx), null) || { text: `${pl.name} · ${msg}`, tone: "plain", pose: null };
+    if (h.pickedUp) return { text: `${pl.name} picks up at ${strokes}`, tone: "bad", pose: null };
+    return out;
+  }
+  /** What's riding on the next shot, for the player about to hit. */
+  function stakesFor(pid) {
+    const par = HOLES[n].par, h = G.holeOf(rnd, pid, n, false), strokes = h ? SL.holeStrokes(h) : 0;
+    const yd = yards(ballOrTee(pid), pin()), others = rnd.players.filter(p => p.id !== pid);
+    const fin = others.map(p => G.holeOf(rnd, p.id, n, false)).filter(q => q && q.done);
+    const res = results();
+    const ctx = { game: rnd.game, par, strokes, onGreen: onGreenOf(pid), toPinYds: Math.round(yd), toPinFt: Math.round(yd * 3),
+      bestOther: fin.length ? Math.min(...fin.map(q => SL.holeStrokes(q))) : null, othersLeft: others.length - fin.length,
+      skinsWorth: rnd.game === "skins" ? 1 + (res.skins.carry || 0) : 0 };
+    if (rnd.game === "match" && res.match) { const m = res.match; ctx.match = { up: m.leader === pid ? m.up : m.leader ? -m.up : 0, left: m.left }; }
+    const best = ctpLeader(n);
+    if (best && par === 3 && strokes === 0) ctx.ctpBest = { name: best.name, ft: best.ft };
+    return safe(() => SB.stakesLine(ctx), `${Math.round(yd)} to the pin`);
+  }
+  function bannerVM() {
+    const h = handoff, nx = P(h.next), from = h.from ? P(h.from) : null;
+    let mull = null;
+    const lastShot = from && G.lastShot(rnd, n);
+    if (from && lastShot && lastShot.pid === from.id && !lastShot.shot.holed) {
+      const rt = G.retakes(rnd, from.id, n);
+      if (rt.breakfast) mull = { pid: from.id, label: `${from.name}: take it again · free (breakfast ball)`, breakfast: true };
+      else if (rt.mull > 0) mull = { pid: from.id, label: `${from.name}: take it again · ${rt.mull === Infinity ? "mulligan" : rt.mull + " left"}`, breakfast: false };
+    }
+    const ch = from && h.pose ? charOf(from.char) : null;
+    return {
+      result: from && h.line ? { name: from.name, color: from.color, text: h.line.text, tone: h.line.tone } : null,
+      cheer: ch && (h.pose === "cheer" ? ch.cheer : ch.sulk) ? { charName: ch.name, line: h.pose === "cheer" ? ch.cheer : ch.sulk } : null,
+      mull,
+      next: { pid: nx.id, name: nx.name, color: nx.color, char: nx.char, stakes: stakesFor(nx.id), sub: "tap when you have the phone" },
+    };
+  }
+  function holeVM() {
+    const res = results(), e = res.holes.find(x => x.n === n) || { low: [], skin: null, match: null, ctp: null };
+    const par = HOLES[n].par, at = rnd.route.indexOf(n), last = at >= rnd.route.length - 1;
+    const rows = rnd.players.map(p => {
+      const q = G.holeOf(rnd, p.id, n, false), s = q ? SL.holeStrokes(q) : 0;
+      return { name: p.name, color: p.color, strokes: s, label: q && q.pickedUp ? "Picked up" : scoreName(s, par), best: (e.low || []).includes(p.id) };
+    });
+    let result = "";
+    if (rnd.game === "skins" && e.skin) {
+      const w = e.skin.worth, sk = w + " skin" + (w > 1 ? "s" : "");
+      const s = w > 1 ? "" : "s";              // "1 skin carries", "2 skins carry"
+      result = e.skin.pid ? `Skin to ${P(e.skin.pid).name}${w > 1 ? ` (worth ${w})` : ""}` : last ? `Tied: ${sk} go${s} to no one` : `Tied: ${sk} carr${w > 1 ? "y" : "ies"} to hole ${rnd.route[at + 1]}`;
+    } else if (rnd.game === "match" && res.match) {
+      result = `${e.match && e.match.winner ? P(e.match.winner).name + " wins the hole" : "Hole halved"} · ${res.match.text}`;
+    } else if (e.low && e.low.length) result = `Low: ${e.low.map(pid => P(pid).name).join(" & ")}`;
+    return { n, par, rows, result, ctp: e.ctp ? `Closest to the pin: ${P(e.ctp.pid).name}, ${e.ctp.ft} ft` : null,
+      next: last ? { a: "gp-round", label: "Final card ›" } : { a: "gp-next", label: `Next: Hole ${rnd.route[at + 1]} ›` } };
+  }
+  function roundVM() {
+    const res = results(), awards = safe(() => SB.roundAwards(rnd, gctx()), []), names = pid => P(pid).name;
+    let gameLine = "";
+    if (rnd.game === "skins") gameLine = "Skins: " + rnd.players.map(p => `${p.name} ${res.skins.won[p.id] || 0}`).join(" · ")
+      + (res.skins.carry ? ` · ${res.skins.carry} riding` : "") + (res.skins.leftover ? ` · ${res.skins.leftover} to no one` : "");
+    else if (rnd.game === "match" && res.match) gameLine = res.match.text;
+    const r0 = rnd.route[0], r1 = rnd.route[rnd.route.length - 1];
+    const sub = res.over ? (res.winner === "tie" ? "All square at the end" : res.winner ? `${names(res.winner)} wins` : "")
+      : `Thru ${res.thru} of ${rnd.route.length} · holes ${r0}–${r1}`;
+    return {
+      title: `${GAME[rnd.game]} · ${COURSE.name}`, sub,
+      holes: rnd.route.map(k => ({ n: k, par: HOLES[k].par })),
+      rows: rnd.players.map(p => ({ name: p.name, color: p.color,
+        cells: rnd.route.map(k => { const q = G.holeOf(rnd, p.id, k, false); return q && q.done ? SL.holeStrokes(q) : ""; }),
+        total: res.totals[p.id] && res.thru ? res.totals[p.id].strokes : "", standing: res.standing[p.id] || "" })),
+      gameLine,
+      awards: awards.map(a => ({ title: a.title, name: names(a.pid), color: P(a.pid).color, detail: a.detail })),
+      done: res.over, cur: n,
+    };
+  }
+
+  /* the players card */
+  function newDraft() {
+    const me = { name: "Me", char: CH ? CH.choiceFor(charMap(), "me") : "classic", bag: "learned", me: true, open: false };
+    const d = { players: [me], holes: "3", start: n || 1, game: "stroke", caddy: true, mulls: 1, stimp };
+    addDraftPlayer(d);
+    return d;
+  }
+  function addDraftPlayer(d) {
+    const used = d.players.map(p => p.char), ids = CH ? CH.list.map(c => c.id) : ["classic"];
+    d.players.push({ name: "", char: ids.find(id => !used.includes(id)) || ids[0], bag: "default", open: false });
+  }
+  function draftFromLast() {
+    const l = gst.last;
+    return { players: l.players.map(p => ({ name: p.name, char: p.char, bag: p.bag, me: !!p.me, open: false })),
+      holes: l.holes || "3", start: l.start || 1, game: l.game || "stroke", caddy: l.caddy !== false, mulls: l.mulls == null ? 1 : l.mulls, stimp: l.stimp || stimp };
+  }
+  function windText() {
+    if (ws.mode === "off") return "Calm";
+    if (ws.mode === "manual") return ws.manual.mph > 0 ? `${Math.round(ws.manual.mph)} mph ${sayFrom(ws.manual.from)}` : "Calm";
+    return ws.forecasts[ws.date] ? `Forecast ${ws.date.slice(5)} ${ws.tee}` : "Forecast (not fetched)";
+  }
+  function playersVM() {
+    const d = draft, pars = PARS();
+    const kinds = ["3", "6", "9", "18"].filter(k => +k <= NH).concat("par3");
+    const options = kinds.map(k => {
+      const r = safe(() => G.makeRoute(k, d.start, NH, pars), []);
+      return { v: k, label: k === "3" ? "3 holes" : k === "par3" ? "Par 3s" : k, sub: k === "par3" ? `${r.length} holes` : r.length ? `${r[0]}–${r[r.length - 1]}` : "" };
+    });
+    const sp = STIMPS.find(s => s[0] === d.stimp) || STIMPS[0];
+    return {
+      players: d.players.map((p, i) => ({ ...p, color: G.COLORS[i].hex })),
+      bags: BAGS,
+      holes: { kind: d.holes, start: d.start, nh: NH, options },
+      game: d.game, canMatch: d.players.length === 2,
+      opts: { caddy: d.caddy, mulls: d.mulls },
+      windText: windText(), speedText: `${sp[1]} · ${sp[0]}`,
+      same: gst.last ? { text: "Same again: " + gst.last.players.map(p => p.name).join(", ") } : null,
+      canAdd: d.players.length < G.MAX_PLAYERS, canStart: d.players.length >= 2,
+    };
+  }
+  /** Start a group round from the players card (or a rematch). d.route and d.wind are given for a rematch. */
+  function teeOff(d) {
+    const players = d.players.map((p, i) => ({ name: (p.name || "").trim() || (p.me ? "Me" : "Player " + (i + 1)), char: p.char, bag: p.bag, me: !!p.me }));
+    const route = d.route || G.makeRoute(d.holes, d.start, NH, PARS());
+    if (!route.length) { toast("This course has no par 3s: pick a number of holes"); return; }
+    const game = d.game === "match" && players.length !== 2 ? "stroke" : d.game;
+    const r = G.newGroupRound({ id: uid(), date: today(), players, route, game,
+      opts: { mulls: d.mulls, caddy: d.caddy, stimp: d.stimp, wind: d.wind !== undefined ? d.wind : windSnapshot() } });
+    players.forEach(p => rememberChar(p.me ? "me" : p.name, p.char));
+    gst.rounds.unshift(r); gst.rounds = gst.rounds.slice(0, 20); gst.cur = r.id;
+    gst.last = { players: players.map(p => ({ ...p })), holes: d.holes, start: d.start, game, caddy: d.caddy, mulls: d.mulls, stimp: d.stimp };
+    lsSet(GKEY, gst);
+    card = null; draft = null;
+    enterRound(r);
+    // The phone is with whoever set it up: no hand-off when that's who tees off first.
+    if (handoff && P(handoff.next).me) { turn = handoff.next; handoff = null; }
+    setup(); paint(); camera(true);
+    toast(`${GAME[game]} · ${route.length} hole${route.length === 1 ? "" : "s"} · ${players.map(p => p.name).join(", ")}`);
+  }
+  function rematch(next3) {
+    const last = rnd.route[rnd.route.length - 1];
+    teeOff({ players: rnd.players.map(p => ({ name: p.name, char: p.char, bag: p.bag, me: !!p.me })),
+      holes: next3 ? "3" : (gst.last && gst.last.holes) || "3", start: next3 ? last % NH + 1 : rnd.route[0],
+      route: next3 ? G.makeRoute("3", last % NH + 1, NH, PARS()) : rnd.route.slice(),
+      game: rnd.game, caddy: rnd.opts.caddy, mulls: rnd.opts.mulls, stimp: rnd.opts.stimp, wind: rnd.opts.wind });
+  }
+  function shareText() {
+    const res = results(), r0 = rnd.route[0], r1 = rnd.route[rnd.route.length - 1];
+    const awards = safe(() => SB.roundAwards(rnd, gctx()), []).slice(0, 2);
+    return `⛳ ${GAME[rnd.game]} at ${COURSE.name}, holes ${r0}–${r1}${res.over ? "" : ` (thru ${res.thru})`}\n`
+      + rnd.players.map(p => `${p.name}: ${res.totals[p.id] ? res.totals[p.id].strokes : "-"} (${res.standing[p.id] || ""})`).join("\n")
+      + (awards.length ? "\n" + awards.map(a => `${a.title}: ${P(a.pid).name}, ${a.detail}`).join("\n") : "");
+  }
+  function share() {
+    const text = shareText();
+    if (navigator.share) navigator.share({ text }).catch(() => {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast("Result copied: paste it in the group chat"), () => toast(text));
+    else toast(text);
+  }
+  function endGroup() {
+    gst.cur = null; lsSet(GKEY, gst);
+    enterRound(soloRound());
+    n = HOLES[rnd.hole] ? rnd.hole : 1;
+    card = null; setup(); paint(); camera(true);
+    toast(`Solo practice · hole ${n}`);
+  }
+  function nextGroupHole() {
+    if (rnd.at >= rnd.route.length - 1) { card = "ground"; renderCard(); return; }
+    rnd.at++; save();
+    n = rnd.route[rnd.at]; card = null; pose = null;
+    const nx = G.nextToPlay(rnd, n, pin(), yards);
+    if (nx && nx !== turn) handoff = { from: null, next: nx };   // honours: hand the phone over
+    else { turn = nx || turn; handoff = null; }
+    setup(); paint(); camera(true);
+  }
+  function onGpInput(e) {
+    const t = e.target.closest("[data-gp]"); if (!t || card !== "players" || !draft) return;
+    if (t.dataset.gp === "name") {
+      const p = draft.players[+t.dataset.i]; if (!p) return;
+      p.name = t.value;
+      // A name we know brings its character back (only on change, so typing never redraws the card).
+      if (e.type === "change" && CH && t.value.trim()) {
+        const k = t.value.trim().toLowerCase(), id = charMap()[k];
+        if (id && id !== p.char && CH.list.some(c => c.id === id)) { p.char = id; renderCard(true); }
+      }
+    } else if (t.dataset.gp === "start" && e.type === "change") { draft.start = +t.value || 1; renderCard(true); }
+  }
+  /** The taps on the players card, the hand-off banner and the group cards. Returns true when it handled one. */
+  function onGroupClick(t) {
+    const a = t.dataset.a, i = +t.dataset.i, d = draft;
+    switch (a) {
+      case "gp-setup": draft = newDraft(); card = "players"; hideToast(); renderCard(true); return true;
+      case "gp-char": if (d) { const p = d.players[i]; d.players.forEach(q => { if (q !== p) q.open = false; }); p.open = !p.open; renderCard(true); } return true;
+      case "gp-pick": if (d) { const p = d.players[i]; p.char = t.dataset.c; p.open = false; if (p.me || p.name.trim()) rememberChar(p.me ? "me" : p.name, p.char); renderCard(true); } return true;
+      case "gp-bag": if (d) {
+        const p = d.players[i], cyc = p.me ? ["learned", "default", "long", "short"] : ["default", "long", "short"];
+        p.bag = cyc[(cyc.indexOf(p.bag) + 1) % cyc.length]; renderCard(true);
+      } return true;
+      case "gp-add": if (d && d.players.length < G.MAX_PLAYERS) { addDraftPlayer(d); if (d.game === "match") d.game = "stroke"; renderCard(true); } return true;
+      case "gp-del": if (d && d.players.length > 2 && !d.players[i].me) { d.players.splice(i, 1); renderCard(true); } return true;
+      case "gp-holes": if (d) { d.holes = t.dataset.v; renderCard(true); } return true;
+      case "gp-game": if (d && (t.dataset.v !== "match" || d.players.length === 2)) { d.game = t.dataset.v; renderCard(true); } return true;
+      case "gp-caddy": if (d) { d.caddy = !d.caddy; renderCard(true); } return true;
+      case "gp-mulls": if (d) { d.mulls = d.mulls ? 0 : 1; renderCard(true); } return true;
+      case "gp-wind": cardBack = "players"; card = "wind"; renderCard(true); return true;
+      case "gp-speed": if (d) { const k = STIMPS.findIndex(s => s[0] === d.stimp); d.stimp = STIMPS[(k + 1) % STIMPS.length][0]; renderCard(true); } return true;
+      case "gp-same":
+        if (card === "players") { if (gst.last) { draft = draftFromLast(); renderCard(true); } }
+        else if (group) rematch(false);
+        return true;
+      case "gp-teeoff": if (d && d.players.length >= 2) teeOff(d); return true;
+      case "gp-next": nextGroupHole(); return true;
+      case "gp-round": card = "ground"; renderCard(); return true;
+      case "gp-next3": if (group) rematch(true); return true;
+      case "gp-share": if (group) share(); return true;
+      case "gp-end": if (group) endGroup(); return true;
+      case "ho-go":
+        if (handoff) { turn = handoff.next; handoff = null; pose = null; setup(); paint(); camera(true); }
+        return true;
+      case "ho-mull": case "ho-breakfast": {
+        const pid = handoff && handoff.from; if (!pid) return true;
+        const un = G.undoLast(rnd, n); if (!un) return true;
+        G.spend(rnd, un.pid, a === "ho-breakfast" ? "breakfast" : "mull");
+        turn = un.pid; handoff = null; pose = null; card = null; clearTimeout(doneTimer); save();
+        setup(); paint(); camera(true);
+        toast(a === "ho-breakfast" ? `Breakfast ball: ${P(un.pid).name} hits again, free` : `Mulligan: ${P(un.pid).name} takes it again`);
+        return true;
+      }
+    }
+    return false;
+  }
+
   /* ---------- buttons and taps ---------- */
   function goHole(k) {
+    if (group) return;                       // a group round goes hole by hole, in order: skins carry, honours
     n = ((k - 1 + NH) % NH) + 1; rnd.hole = n; save();
-    card = null; setup(); paint(); camera(true);
+    pose = null; card = null; setup(); paint(); camera(true);
   }
   function onClick(e) {
     const t = e.target.closest("button, td[data-hole]"); if (!t) return;
     if (t.dataset.hole) { goHole(+t.dataset.hole); return; }
     if (busy && t.dataset.a !== "exit") return;
-    if (t.dataset.c) { club = t.dataset.c; if (!aimSet) aimFor(club); paint(); return; }
+    if (t.dataset.c && !t.dataset.a) { club = t.dataset.c; if (!aimSet) aimFor(club); paint(); return; }
+    if (G && GU && onGroupClick(t)) return;
+    // In a group round: no jumping holes, no replays, no solo mulligan, bag or green speed, no plans.
+    if (group && ["prev", "next", "nexthole", "replay", "mull", "bag", "speed", "which", "plan", "newround"].includes(t.dataset.a)) return;
     switch (t.dataset.a) {
       case "exit": close(); break;
       case "prev": goHole(n - 1); break;
       case "next": goHole(n + 1); break;
       case "nexthole": goHole(n + 1); break;
-      case "card": card = card === "round" ? null : "round"; renderCard(); break;
-      case "wind": card = card === "wind" ? null : "wind"; renderCard(true); break;
+      case "card":
+        if (group) card = card === "ground" ? null : "ground";
+        else card = card === "round" ? null : "round";
+        renderCard(); break;
+      case "wind":
+        if (group) { toast(`This round plays in ${windText().toLowerCase()}, the same for everyone`); break; }
+        card = card === "wind" ? null : "wind"; renderCard(true); break;
       case "windmode": ws.mode = t.dataset.v; windChanged(); renderCard(true); if (ws.mode === "forecast" && !ws.forecasts[ws.date]) getForecast(); break;
       case "getfc": getForecast(); break;
       case "windaim": windAim(); break;
       case "round": card = "round"; renderCard(); break;
-      case "close": card = null; renderCard(); break;
-      case "replay": rnd.holes[n] = { shots: [], done: false }; save(); card = null; setup(); paint(); camera(true); toast(`Hole ${n} again, from the tee`); break;
-      case "newround": rnd = newRound(); n = 1; card = null; setup(); paint(); camera(true); toast("New practice round, hole 1"); break;
+      case "close": {
+        // Back out of the wind card to the players card, and out of the players card to the solo card.
+        const back = card === "wind" ? cardBack : card === "players" ? "round" : null;
+        cardBack = null; card = back; if (back !== "players") draft = back === null ? null : draft;
+        renderCard(true); break;
+      }
+      case "replay": rnd.holes[n] = { shots: [], done: false }; save(); pose = null; card = null; setup(); paint(); camera(true); toast(`Hole ${n} again, from the tee`); break;
+      case "newround": rnd = newRound(); n = 1; pose = null; card = null; setup(); paint(); camera(true); toast("New practice round, hole 1"); break;
       case "bag": bagMode = bagMode === "learned" ? "default" : "learned"; lsSet(BAG_KEY, bagMode);
         if (!aimSet) aimFor(club);
         toast(bagMode === "learned" ? `My bag: ${learnedCount()} club${learnedCount() === 1 ? "" : "s"} from your rounds (3+ shots each), the rest default` : "Default bag for every club");
@@ -765,7 +1230,7 @@
       case "mull": {
         const d = H();
         if (d.shots.length && d.shots[d.shots.length - 1].gimme) d.shots.pop();
-        d.shots.pop(); d.done = false; delete d.pickedUp; save(); card = null; setup(); paint(); camera(true); toast("Mulligan: take it again");
+        d.shots.pop(); d.done = false; delete d.pickedUp; save(); pose = null; card = null; setup(); paint(); camera(true); toast("Mulligan: take it again");
         break;
       }
       case "speed": {
@@ -804,11 +1269,14 @@
     ensureLayers();
     if (!root) build();
     root.hidden = false;
-    st = load(); ws = loadWind();
-    rnd = st.rounds.find(r => r.id === st.cur);
-    const finished = r => COURSE.holes.every(h => r.holes[h.number] && r.holes[h.number].done);
-    if (!rnd || finished(rnd)) rnd = newRound();
-    n = HOLES[rnd.hole] ? rnd.hole : 1;
+    st = load(); ws = loadWind(); gst = loadG(); group = false;
+    // A group round still in play comes back first; else the solo round, as before.
+    const gr = G && GU && gst.cur ? gst.rounds.find(r => r.id === gst.cur) : null;
+    if (gr && !safe(() => groupOver(gr), true)) enterRound(gr);
+    else {
+      enterRound(soloRound());
+      n = HOLES[rnd.hole] ? rnd.hole : 1;
+    }
     card = null; lastTop = lastBot = -1;
     setup(); paint(); camera(false);
     toast(`Practice round · hole ${n}`);
@@ -816,6 +1284,9 @@
   function close() {
     if (!on) return;
     on = false; busy = false; trace = null; g = null;
+    // Put the solo wind and green speed back; the group round stays saved, and open() comes back to it.
+    if (group) { ws = soloWs; stimp = soloStimp; group = false; }
+    handoff = null; pose = null; clearTimeout(doneTimer);
     clearSimMarkers(); drawLines();
     const gl = map.getSource("green-lines"); if (gl) gl.setData(emptyFC());
     root.hidden = true;
@@ -828,7 +1299,7 @@
   /* ---------- hooks for the page ---------- */
   function onMapTap(p) {
     if (!on) return false;
-    if (busy || H().done || card) return true;
+    if (busy || H().done || card || handoff) return true;
     aim = p; aimSet = true; read = null;
     paint();
     return true;
@@ -840,7 +1311,7 @@
   // The arrow keys move between real holes: keep them on the sim's holes while it is open.
   window.addEventListener("keydown", e => {
     if (!on || e.target.matches("input, select, textarea")) return;
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.stopPropagation(); if (!busy) goHole(n + (e.key === "ArrowRight" ? 1 : -1)); }
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.stopPropagation(); if (!busy && !group) goHole(n + (e.key === "ArrowRight" ? 1 : -1)); }
     if (e.key === "Escape" && card) { card = null; renderCard(); }
   }, true);
   window.addEventListener("resize", () => { if (!on) return; clearTimeout(window.__simrz); window.__simrz = setTimeout(() => { lastTop = -1; layout(); camera(false); }, 320); });

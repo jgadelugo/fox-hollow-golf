@@ -51,9 +51,11 @@
         </div>
         ${m ? `<button data-a="${m.breakfast ? "ho-breakfast" : "ho-mull"}" data-pid="${esc(m.pid)}" class="sg-mull${m.breakfast ? " free" : ""}">${esc(m.label)}</button>` : ""}
       </div>` : "";
-    const go = `<button data-a="ho-go" class="sg-go" style="--c:${col(nx.color)}" aria-label="${esc(nx.name)}'s turn. ${esc(nx.sub)}">
+    // The phone's owner is "Me": "My turn" (as sim-banter says "I'm wet!"), never "Me's turn".
+    const whose = /^me$/i.test(String(nx.name).trim()) ? "My turn" : `${nx.name}'s turn`;
+    const go = `<button data-a="ho-go" class="sg-go" style="--c:${col(nx.color)}" aria-label="${esc(whose)}. ${esc(nx.sub)}">
         <span class="sg-gochar">${golfer(charSvg, nx.char, nx.color)}</span>
-        <span class="sg-gotxt"><b class="sg-goname">${esc(nx.name)}'s turn</b>
+        <span class="sg-gotxt"><b class="sg-goname">${esc(whose)}</b>
           <span class="sg-stakes">${esc(nx.stakes)}</span>
           <span class="sg-gosub">${esc(nx.sub)}</span></span>
       </button>`;

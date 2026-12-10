@@ -1,6 +1,31 @@
 # Pass-and-play: a practice round with your friends on one phone
 
-Status: written 2026-12-09, revised the same day after a review against the code (Fable 5.2) and a character design pass. Not started. Builds on the practice round (`plans/night-before-sim.md`, Phases 1 to 3, merged on main at 608462d).
+Status: written 2026-12-09, then revised the same day after a review against the code (Fable 5.2) and a character design pass. Builds on the practice round (`plans/night-before-sim.md`, Phases 1 to 3, merged on main at 608462d).
+
+**Built 2026-12-09**, on branch `claude/mini-game-multiplayer-turns-af88b4`.
+
+**How it was built.**
+- Unit 0 came first.
+- Units A, B, D and E ran as four agents at the same time. They shared the one worktree, because each owned different files, and none of them committed. The lead reviewed and committed each unit as it finished.
+- While they ran, the lead wired all of `sim.js` (C1 to C3) against the contract.
+
+**Checks.**
+- `npm test`: 127 tests.
+- `npm run test:layout`: 96 of 96 WebKit runs. That includes the players card and a 4-player hand-off in the app.
+- `npm run test:group` plays whole rounds through the screen. It passed with these set-ups:
+  - 2 players, skins, 3 holes;
+  - 3 players, stroke play, 3 holes;
+  - 2 players, match play, the par 3s.
+  Each run reloads mid-hole and checks the round comes back on the same player, and that the solo round, wind, green speed and bag are untouched.
+
+**As built, where it differs from the text below.**
+- Every hole starts with the hand-off banner, unless the player with the honour is the one already holding the phone.
+- The owner's turn reads "My turn", not "Me's turn".
+- The hand-off hides the caddy's wind line, because nobody is aiming then.
+- `sim-banter` takes the longest drive so far as yards (`longestDriveSoFar`), not true or false. It also takes the putt's length (`ft`) and the putts so far (`putts`).
+- Not built: wind and green speed are set from the solo wind card and the players card's speed button. There is no separate lock control, because the round copies them when it starts.
+
+**Found while testing, not fixed (it happens in solo too).** A water drop on the far bank of the river on hole 2 can read "Off course". The drop point lands outside the mapped course, and `lieAt` calls it off course.
 
 ## Why
 

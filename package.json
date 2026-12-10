@@ -4,7 +4,8 @@
   "description": "Static site; this file only pins the dev tools for tests.",
   "scripts": {
     "test": "node --test tests/play-logic.test.js tests/sim-logic.test.js tests/characters.test.js tests/sim-group.test.js tests/sim-banter.test.js",
-    "test:layout": "node tests/layout.check.js"
+    "test:layout": "node tests/layout.check.js",
+    "test:group": "node tests/group-play.check.js"
   },
   "devDependencies": {
     "playwright": "1.65.2"

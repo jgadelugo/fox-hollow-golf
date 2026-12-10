@@ -46,6 +46,22 @@ const midRound = page => page.evaluate(() => {
   mapTap(at(0.55)); mapTap(at(0.8));
 });
 const toDetails = page => page.evaluate(() => window.Play.hide(true));
+/** The practice round's players card with n players, long names included (pass-and-play). */
+async function groupSetup(page, n) {
+  await page.waitForSelector("#sim .sim-pad", { state: "visible", timeout: 30000 });
+  await page.click('#sim [data-a="card"]'); await page.click('#sim [data-a="gp-setup"]');
+  for (let i = 2; i < n; i++) await page.click('#sim [data-a="gp-add"]');
+  const names = ["Me", "Bartholomew", "Dana", "Jo"];
+  for (let i = 1; i < n; i++) await page.fill(`#sim input[data-gp="name"][data-i="${i}"]`, names[i]);
+}
+/** One full swing on the pad: drag down, flick up. */
+async function swing(page) {
+  const b = await page.locator("#simPad").boundingBox(), x = b.x + b.width / 2, y = b.y + 30;
+  await page.mouse.move(x, y); await page.mouse.down();
+  for (let k = 1; k <= 8; k++) await page.mouse.move(x, y + k * 11);
+  for (let k = 1; k <= 3; k++) await page.mouse.move(x, y + 88 - k * 30);
+  await page.mouse.up();
+}
 const STATES = [
   { name: "play-fresh", url: "", run: async () => {} },
   { name: "play-midround", url: "", run: midRound },
@@ -57,6 +73,8 @@ const STATES = [
   { name: "map-long-name", url: "", run: async p => { await midRound(p); await toDetails(p);
     await p.evaluate(() => { const i = document.getElementById("rName"); i.value = "Saturday morning with Dad and the whole crew"; i.dispatchEvent(new Event("input")); }); } },
   { name: "practice-round", url: "?sim=1", run: async () => {} },
+  { name: "practice-players-card", url: "?sim=1", run: async p => { await groupSetup(p, 4); await p.click('#sim [data-a="gp-char"][data-i="2"]'); } },
+  { name: "practice-group-handoff", url: "?sim=1", run: async p => { await groupSetup(p, 4); await p.click('#sim [data-a="gp-teeoff"]'); await swing(p); await p.waitForSelector('#sim [data-a="ho-go"]', { timeout: 15000 }); } },
   { name: "spooky-brook-map", url: "?course=spooky-brook", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "grassy-hill-map", url: "?course=grassy-hill", run: async p => { await midRound(p); await toDetails(p); } },
   { name: "group-page", url: "group/", run: async () => {}, plain: true },

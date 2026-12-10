@@ -54,6 +54,19 @@ Play the course on your phone before you play it for real: **⋯ → Practice ro
 - **Which club?** On a par 4 or 5 tee, this plays the tee shot 500 times with the driver, the club you picked and a club or two shorter, using your bag's spread, and scores where each one finishes with a rough strokes-to-hole-out table for a bogey golfer. It shows the average for the hole ("Driver 4.6 · 5W 4.3"), highlights the lowest, and names the trouble (water, off course, sand) a club finds often. Tap a club to pick it. It's an estimate: use it to compare clubs, not as a prediction of your score.
 - **Wind.** The badge at the top left of the map (tap it) sets the wind: **Typed in** ("20 mph from E", with optional gusts; works with no signal) or **Forecast** for a date and tee time. The arrow shows where the wind blows to on the screen, and the words always say where it is **from** ("from the E · into, from the right"). The wind changes the flight: about 1% of carry lost per mph into the wind, 0.5% gained down it, and about a yard of drift per mph for every 100 yds of carry (more with the driver and wedges). Each shot draws its own wind between the steady speed and the gust. Putts ignore it. The bag chips show what each club goes in this wind, and the app picks a club from those. The caddy line reads like "Into 15, off the right: plays 168, take 5i, aim 12 yds right", and **Wind aim** moves the target upwind to allow for it. The forecast is 10 m up in the open, so the practice round plays in 75% of it (changeable on the card, and the card says so). The forecast comes from [Open-Meteo](https://open-meteo.com/) (free, no key): the app sends only the course's location and the date, nothing about you. It uses one forecast hour per hole, about 13 minutes a hole from your tee time, keeps it on the phone (`golf.<course>.wind.v1`) with the time it was fetched, and warns that forecasts more than 2–3 days out are unreliable. The wind is saved with each hole's plan ("Plan: Driver 25 yds right · leaves ~115 · for 20 mph from the E"). On the day, the play screen's **To the pin** mode shows "Plays 296 · down 10, off the right" next to the real yardage, but only when you have fetched today's forecast for that course. Exposure per hole (trees, shelter, hills) isn't built yet.
 
+### Play with friends (pass-and-play)
+
+2 to 4 people play the same holes on one phone. On the practice round's **Card**, tap **👥 Play with friends**.
+- **Players.** Type the names, and tap the golfer next to each name to pick a character. There are 11, from Classic to Birdie the Hen, and each wears that player's colour. Characters are only for looks: they don't change a shot. The phone remembers each name's character.
+- **Bags.** You keep **My bag**. Each friend picks Default, Long hitter or Short hitter.
+- **Holes.** 3 (the default), 6, 9, 18 or **Par 3s**, from the start hole you pick.
+- **Game.** Stroke play, Skins (ties carry the skin to the next hole) or Match play (2 players). Closest to the pin on the par 3s is always on.
+- **Settings.** Caddy read on or off, and 1 mulligan each per 9 holes or none. Wind and green speed are set here (the wind from the solo wind card), and stay the same for everyone all round.
+
+The first hole goes in the order you typed the names. After that, the lowest score on the hole before tees off first. Then the player farthest from the pin plays, as in real golf. Putts within 6 ft are played out by the same player, putts inside 3 ft are given, and you pick up at par + 4. After each shot the map pulls back to show everyone's ball. A banner then takes the swing pad's place with the result ("Captain Bogey is wet!"), the next player and what's at stake ("12 ft for birdie · to win 3 skins"), and a **Mulligan** button for whoever just hit. Each player also gets one free retake of their first tee shot (the breakfast ball). The pad only wakes when the next player taps the banner, so nobody hits a shot for someone else. Each hole ends on a card with everyone's score and who won it. The final card has the scorecard, the game's result, awards (longest drive, closest to the pin, longest putt holed, most water balls, most putts, worst hole), **Same again**, **Next 3 holes** and **Share**.
+
+A group round is saved on the phone under `golf.<course>.simgroup.v1`, and closing the page mid-hole brings it back on the right player. It never touches your solo practice round, your plans, or your solo wind, green speed and bag. **Back to solo practice** on the final card returns to them. The players' characters are kept under `golf.sim.chars`.
+
 Practice rounds and plans are saved per course in this browser (plans under `golf.<course>.plan.v1`) and never count in your real rounds, stats or group scorecard. The ball flight is a simple model, so use it to learn the holes and plan your clubs and targets, not for exact yardages. There are no trees in the course data, so a ball in the woods plays from the rough.
 
 ## Group scorecard (for friends)
@@ -86,6 +99,14 @@ Green slopes come from the [USGS 3DEP](https://www.usgs.gov/3d-elevation-program
 ```
 python scripts/build_greens.py   # writes green-data.js (needs numpy, shapely, Pillow)
 ```
+
+Pass-and-play is in four files:
+- `sim-group.js`: turns and scoring, tested by `tests/sim-group.test.js`;
+- `sim-banter.js`: the lines and awards, tested by `tests/sim-banter.test.js`;
+- `sim-group-ui.js` and `sim-group.css`: the cards and banner, which you can see in `tests/group-ui-preview.html`;
+- `characters.js`: the characters, tested by `tests/characters.test.js`.
+
+`npm run test:group` plays a whole group round in WebKit through the screen. It swings on the pad, taps each banner and reloads mid-hole. It fails on any page error, a stuck screen, or a solo setting the group round changed. It takes `--players=2..4`, `--game=stroke|skins|match` and `--holes=3|6|9|18|par3`.
 
 The play screen's distance and mode logic lives in `play-logic.js` (no page needed). Its tests run with `node --test tests/play-logic.test.js`. The practice round's model (swing, flight, roll, penalties, putting) lives in `sim-logic.js`, tested on every built course with `node --test tests/sim-logic.test.js`.
 
